@@ -1,0 +1,6 @@
+/dotnet-sdk/
+/Plugins/
+/Source/bin/
+/Source/obj/
+.vs/
+*.user
