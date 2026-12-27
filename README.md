@@ -8,7 +8,15 @@ for example when the cab moves or turns.
 
 The main menu is placed in world space with a visible mouse pointer in the
 headset. Right-mouse drag uses SimRail's own camera controls; the plugin does
-not add a second mouse rotation.
+not add a second mouse rotation. In gameplay, the plugin experimentally
+highlights cab controls selected by SimRail's mouse raycast instead of drawing
+an in-headset cursor. Aim with the headset and use the mouse for small adjustments
+within the center of the view. Optional aim assistance steers that ray toward
+nearby controls; SimRail handles the actual interaction. Cab mouse sensitivity
+is adjustable independently of right-mouse look. The
+desktop cursor may recenter near the window edge during cab aiming so the
+slower virtual cursor can still reach the whole view. It is not recentered
+while a mouse button is held.
 
 ## Requirements
 
@@ -43,15 +51,17 @@ The plugin does not install or activate VR rendering by itself.
 
 - **F10:** recenter the headset pose. Look forward in a comfortable position
   before pressing it.
+- **Ctrl+F9:** recenter the cab aim if you lose the selected point. Release
+  the mouse buttons first; the aim returns to the center of your view.
 - **Right mouse drag:** rotate the game camera. Mouse sensitivity is configured
   in SimRail, not in this plugin.
 - **F9:** start a 10-second shake measurement and log an active UI snapshot.
   Press F9 again to stop the measurement early. The game window must be focused.
 
 F9 records frame-time and motion statistics, active screen-space canvas names,
-mouse position, and the currently hovered cab object when available. It does
-not record individual headset poses. Review `BepInEx\LogOutput.log` before
-sharing it.
+mouse position, the currently hovered cab object, and highlight and aim
+information when available. It does not record individual headset poses. Review
+`BepInEx\LogOutput.log` before sharing it.
 
 ## Configuration
 
@@ -63,6 +73,10 @@ the game to apply changes reliably.
 | --- | --- | --- | --- | --- |
 | `Tracking` | `SmoothingSeconds` | `0` | `0` to `0.1` seconds | Pose filter time. Zero uses the raw pose; larger values reduce responsiveness and can increase perceived lag. |
 | `Menu` | `PanelDistanceMeters` | `10` | `1` to `10` meters | Distance to the world-space main-menu panels. |
+| `Interaction` | `CabHighlightEnabled` | `true` | `true` or `false` | Experimentally highlight the control selected by the game's mouse raycast. |
+| `Interaction` | `HeadAimEnabled` | `true` | `true` or `false` | Aim using the headset and small mouse adjustments. Disable to restore the game's normal raycast camera and turn off aim assistance. |
+| `Interaction` | `AimAssistRadiusMeters` | `0.025` | `0` to `0.1` meters | Maximum distance from the mouse ray to a nearby control; zero disables assistance. Requires head aim. |
+| `Interaction` | `CabMouseSensitivity` | `0.25` | `0.05` to `2` | Cab mouse aiming speed relative to the system mouse. Requires head aim; right-mouse look is unaffected. |
 
 Values outside these ranges are clamped. Existing configuration values are
 preserved when the plugin is updated.
@@ -103,6 +117,9 @@ the installed game's generated interop DLLs rather than shipping them.
 - Gameplay HUD and pause/settings overlays are not visible in the headset.
   Use the desktop view for them. There is intentionally no in-game headset
   cursor for cab controls.
+- Cab highlighting depends on SimRail's own mouse selection and existing
+  outline components. Not every control has been tested. Aim assistance is
+  experimental and may behave differently for closely spaced controls.
 - Some cockpit judder remains. Low frame rates were observed during testing,
   but the precise cause is not confirmed.
 - An intermittent Il2CppInterop access violation was observed and remains
