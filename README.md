@@ -74,18 +74,19 @@ The plugin does not install or activate VR rendering by itself.
 
 - **F10:** recenter the headset pose. Look forward in a comfortable position
   before pressing it.
-- **Ctrl+F10:** toggle the experimental before-render pose update in gameplay.
-  It requires `Tracking.SmoothingSeconds = 0`. The included configuration
-  enables it at startup; the plugin default is off.
+- **Ctrl+F10:** toggle the before-render pose update in gameplay.
+  It requires `Tracking.SmoothingSeconds = 0` and is enabled by default.
 - **F9:** toggle gaze aiming and cab highlighting on or
   off during gameplay. When off, SimRail's normal mouse selection is restored.
 - **Right mouse drag:** rotate the game camera. Mouse sensitivity is configured
   in SimRail, not in this plugin.
+- **W/A/S/D:** use SimRail's seated cab-lean controls. The plugin applies the
+  game's lean offset, scaled for VR, in addition to headset movement.
 - **Shift+F9:** start a 10-second shake measurement and log an active UI
   snapshot. Press Shift+F9 again to stop it early. The game window must be focused.
 
-Shift+F9 records frame-time and motion statistics, eye texture dimensions and
-scales, active screen-space canvas names,
+Shift+F9 records frame-time and motion statistics, the number of frames with
+W/A/S/D pressed, eye texture dimensions and scales, active screen-space canvas names,
 mouse position, the currently hovered cab object, and highlight and aim
 information when available. It does not record individual headset poses. Review
 `BepInEx\LogOutput.log` before sharing it.
@@ -99,7 +100,8 @@ the game to apply changes reliably.
 | Section | Setting | Default | Effective range | Description |
 | --- | --- | --- | --- | --- |
 | `Tracking` | `SmoothingSeconds` | `0` | `0` to `0.1` seconds | Pose filter time. Zero uses the raw pose; larger values reduce responsiveness and can increase perceived lag. |
-| `Tracking` | `LatePoseUpdate` | `false` | `true` or `false` | Experimentally refresh the gameplay pose just before rendering; requires zero smoothing. Ctrl+F10 toggles it for the current session. |
+| `Tracking` | `LatePoseUpdate` | `true` | `true` or `false` | Refresh the gameplay pose just before rendering; requires zero smoothing. Ctrl+F10 toggles it for the current session. |
+| `Tracking` | `LeanScale` | `0.15` | `0` to `1` | Scale SimRail's seated lean offset for VR. Zero disables virtual leaning; one uses the full native offset. |
 | `Menu` | `PanelDistanceMeters` | `10` | `1` to `10` meters | Distance to the world-space main-menu panels. |
 | `Menu` | `BlackBackground` | `true` | `true` or `false` | Use a black background behind the main menu when the game's cubemap shader supports it. |
 | `Interaction` | `CabHighlightEnabled` | `true` | `true` or `false` | Experimentally highlight the control selected by the game's mouse raycast. |
@@ -110,6 +112,18 @@ the game to apply changes reliably.
 Values outside these ranges are clamped. Existing configuration values are
 preserved when the plugin is updated.
 
+## VR resolution
+
+The game has no separate VR resolution setting. In testing, changing its
+resolution affected the desktop view but did not visibly change the headset
+image; anti-aliasing and other effects did. The VR resolution appears fixed
+from the in-game settings, but whether it is hardcoded is not confirmed.
+The plugin does not currently offer a VR resolution setting.
+
+The tested Quest 3 setup reported eye textures of 2112 x 2304 pixels per eye.
+This is an observation, not a guaranteed resolution for other setups or the
+headset's final displayed resolution.
+
 ## Comparing judder
 
 In the same stationary cab, with the game window focused, press Shift+F9 and
@@ -118,8 +132,8 @@ repeat Shift+F9 with similar head movements. Ctrl+F10 switches between the
 original and experimental behavior; F10 recenters. Stop the test if it is
 uncomfortable. Check the BepInEx log for
 the measurement results, whether late pose was enabled, and whether
-`beforeRenderSamples` is nonzero. A missing valid before-render callback
-automatically disables the experiment.
+`beforeRenderSamples` is nonzero. If before-render poses are temporarily
+unavailable, the plugin uses the normal pose and keeps retrying.
 
 The frame-budget counts compare Unity frame time against 90 Hz and 72 Hz
 budgets; they are not compositor dropped-frame counts. Use Virtual Desktop's

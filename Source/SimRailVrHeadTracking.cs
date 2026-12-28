@@ -15,12 +15,13 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.XR;
 
-[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.12.0")]
+[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.12.1")]
 public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
 {
     internal static ManualLogSource Logger = null!;
     internal static ConfigEntry<float> SmoothingSeconds = null!;
     internal static ConfigEntry<bool> LatePoseUpdate = null!;
+    internal static ConfigEntry<float> LeanScale = null!;
     internal static ConfigEntry<float> MenuPanelDistance = null!;
     internal static ConfigEntry<bool> MenuBlackBackground = null!;
     internal static ConfigEntry<bool> CabHighlightEnabled = null!;
@@ -34,8 +35,10 @@ public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
         Logger = Log;
         SmoothingSeconds = Config.Bind("Tracking", "SmoothingSeconds", 0f,
             "Pose smoothing time in seconds, from 0 to 0.1. Zero uses the raw headset pose.");
-        LatePoseUpdate = Config.Bind("Tracking", "LatePoseUpdate", false,
-            "Experimentally refresh the gameplay camera pose just before rendering. Requires zero smoothing. Ctrl+F10 toggles it for the session.");
+        LatePoseUpdate = Config.Bind("Tracking", "LatePoseUpdate", true,
+            "Refresh the gameplay camera pose just before rendering. Requires zero smoothing. Ctrl+F10 toggles it for the session.");
+        LeanScale = Config.Bind("Tracking", "LeanScale", 0.15f,
+            "Scale of SimRail's seated cab lean, from 0 to 1. Zero disables virtual leaning.");
         MenuPanelDistance = Config.Bind("Menu", "PanelDistanceMeters", 10f,
             "Distance to the main menu in meters, from 1 to 10.");
         MenuBlackBackground = Config.Bind("Menu", "BlackBackground", true,
@@ -94,6 +97,10 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
     private float _nextHighlightWarning;
     private Camera? _camera;
     private Transform? _parent;
+    private NaturalCameraMover? _leanMover;
+    private Vector3 _leanOffset;
+    private bool _invalidLeanLogged;
+    private bool _invalidLeanScaleLogged;
     private bool _menuMode;
     private float _nextMenuScan;
     private Vector3 _menuOrigin;
@@ -120,7 +127,8 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
     private bool _hasAppliedPose;
     private bool _latePoseActive;
     private bool _latePoseInvalidLogged;
-    private float _latePoseSince;
+    private int _framesWithoutLatePose;
+    private bool _missingLatePoseLogged;
     private int _poseFrame = -1;
     private Vector3 _sampledPosition;
     private Quaternion _sampledRotation;
@@ -145,6 +153,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
     private float _maxCameraOverwriteAngle;
     private float _maxCameraOverwriteDistance;
     private int _cameraOverwriteFrames;
+    private int _movementKeyFrames;
     private int _framesOver90HzBudget;
     private int _framesOver72HzBudget;
     private int _beforeRenderSamples;
@@ -169,7 +178,8 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             SimRailVrHeadTrackingPlugin.Logger.LogWarning("Late pose update requires SmoothingSeconds = 0; using the normal update.");
         }
         _latePoseInvalidLogged = false;
-        _latePoseSince = -1f;
+        _framesWithoutLatePose = 0;
+        _missingLatePoseLogged = false;
         _beforeRenderCallback = DelegateSupport.ConvertDelegate<UnityEngine.Events.UnityAction>(new Action(BeforeRender));
         Application.add_onBeforeRender(_beforeRenderCallback);
     }
@@ -499,6 +509,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             ReleaseCamera();
             _camera = camera;
             _parent = transform.parent;
+            _leanMover = menuMode ? null : camera.GetComponentInParent<NaturalCameraMover>();
             _menuMode = menuMode;
             _basePosition = transform.localPosition;
             _baseRotation = transform.localRotation;
@@ -510,14 +521,11 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         }
         if (_latePoseActive && !menuMode)
         {
-            if (_latePoseSince < 0f)
-                _latePoseSince = Time.unscaledTime;
-            else if (Time.unscaledTime - _latePoseSince >= 2f)
+            _framesWithoutLatePose++;
+            if (_framesWithoutLatePose >= 120 && !_missingLatePoseLogged)
             {
-                if (_measuring)
-                    EndMeasurement("late pose update unavailable");
-                _latePoseActive = false;
-                SimRailVrHeadTrackingPlugin.Logger.LogWarning("No valid before-render pose received; late pose update disabled.");
+                _missingLatePoseLogged = true;
+                SimRailVrHeadTrackingPlugin.Logger.LogWarning("No valid before-render pose received for 120 gameplay frames; using the normal pose while retrying.");
             }
         }
 
@@ -560,7 +568,8 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
                     EndMeasurement("late pose mode changed");
                 _latePoseActive = !_latePoseActive;
                 _latePoseInvalidLogged = false;
-                _latePoseSince = Time.unscaledTime;
+                _framesWithoutLatePose = 0;
+                _missingLatePoseLogged = false;
                 SimRailVrHeadTrackingPlugin.Logger.LogInfo($"Late pose update {(_latePoseActive ? "enabled" : "disabled")}.");
             }
             FilterPose(position, rotation);
@@ -591,6 +600,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         {
             UpdateMouse();
         }
+        UpdateLeanOffset();
         ApplyPose(transform, _filteredPosition, _filteredRotation);
         _sampledPosition = position;
         _sampledRotation = rotation;
@@ -611,11 +621,44 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
     {
         var headOffset = Quaternion.Inverse(_referenceYaw) * (position - _referencePosition);
         var headRotation = Quaternion.Inverse(_referenceRotation) * rotation;
-        _lastAppliedPosition = _basePosition + _baseRotation * headOffset;
+        _lastAppliedPosition = _basePosition + _leanOffset + _baseRotation * headOffset;
         _lastAppliedRotation = _baseRotation * headRotation;
         transform.localPosition = _lastAppliedPosition;
         transform.localRotation = _lastAppliedRotation;
         _hasAppliedPose = true;
+    }
+
+    private void UpdateLeanOffset()
+    {
+        _leanOffset = Vector3.zero;
+        if (_menuMode || _parent == null || _leanMover == null || !_leanMover.isActiveAndEnabled ||
+            _leanMover.LeanStateMachine == null || _leanMover.LeanStateMachine.sitPoint == null)
+            return;
+
+        var offset = _leanMover.LeanStateMachine.CurrentCameraOffset;
+        if (!Finite(offset.x) || !Finite(offset.y) || !Finite(offset.z))
+        {
+            if (!_invalidLeanLogged)
+            {
+                SimRailVrHeadTrackingPlugin.Logger.LogWarning("Native lean offset is invalid; skipping the offset.");
+                _invalidLeanLogged = true;
+            }
+            return;
+        }
+        _invalidLeanLogged = false;
+        var scale = SimRailVrHeadTrackingPlugin.LeanScale.Value;
+        if (!Finite(scale))
+        {
+            if (!_invalidLeanScaleLogged)
+            {
+                SimRailVrHeadTrackingPlugin.Logger.LogWarning("LeanScale is invalid; virtual leaning is disabled.");
+                _invalidLeanScaleLogged = true;
+            }
+            return;
+        }
+        _invalidLeanScaleLogged = false;
+        _leanOffset = _parent.InverseTransformVector(_leanMover.transform.TransformVector(offset)) *
+            Mathf.Clamp(scale, 0f, 1f);
     }
 
     public void OnDisable()
@@ -651,7 +694,14 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         }
         _latePoseInvalidLogged = false;
         if (_latePoseActive)
-            _latePoseSince = Time.unscaledTime;
+        {
+            _framesWithoutLatePose = 0;
+            if (_missingLatePoseLogged)
+            {
+                _missingLatePoseLogged = false;
+                SimRailVrHeadTrackingPlugin.Logger.LogInfo("Before-render pose updates resumed.");
+            }
+        }
         var transform = _camera.transform;
         if (_measuring)
         {
@@ -743,9 +793,14 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         }
         _camera = null;
         _parent = null;
+        _leanMover = null;
+        _leanOffset = Vector3.zero;
+        _invalidLeanLogged = false;
+        _invalidLeanScaleLogged = false;
         _hasAppliedPose = false;
         _poseFrame = -1;
-        _latePoseSince = -1f;
+        _framesWithoutLatePose = 0;
+        _missingLatePoseLogged = false;
         _hasFreeCursorState = false;
     }
 
@@ -1113,6 +1168,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         _maxCameraOverwriteAngle = 0f;
         _maxCameraOverwriteDistance = 0f;
         _cameraOverwriteFrames = 0;
+        _movementKeyFrames = 0;
         _framesOver90HzBudget = 0;
         _framesOver72HzBudget = 0;
         _beforeRenderSamples = 0;
@@ -1196,6 +1252,10 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         {
             _measurementFrames++;
             var frameTime = Time.unscaledDeltaTime;
+            var keyboard = Keyboard.current;
+            if (Application.isFocused && keyboard != null &&
+                (keyboard.wKey.isPressed || keyboard.sKey.isPressed || keyboard.aKey.isPressed || keyboard.dKey.isPressed))
+                _movementKeyFrames++;
             _totalFrameTime += frameTime;
             _maxFrameTime = Mathf.Max(_maxFrameTime, frameTime);
             if (frameTime > 1f / 90f)
@@ -1240,7 +1300,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             $"maxHeadStepDeg={_maxHeadAngle:F3}, maxHeadStepMm={1000f * _maxHeadDistance:F3}, " +
             $"maxParentStepDeg={_maxParentAngle:F3}, maxParentStepMm={1000f * _maxParentDistance:F3}, " +
             $"maxCameraOverwriteDeg={_maxCameraOverwriteAngle:F3}, maxCameraOverwriteMm={1000f * _maxCameraOverwriteDistance:F3}, " +
-            $"cameraOverwriteFrames={_cameraOverwriteFrames}, beforeRenderSamples={_beforeRenderSamples}, " +
+            $"cameraOverwriteFrames={_cameraOverwriteFrames}, movementKeyFrames={_movementKeyFrames}, beforeRenderSamples={_beforeRenderSamples}, " +
             $"beforeRenderInvalidPoses={_beforeRenderInvalidPoses}, maxLatePoseDeg={_maxLatePoseAngle:F3}, " +
             $"maxLatePoseMm={1000f * _maxLatePoseDistance:F3}, maxBeforeRenderOverwriteDeg={_maxBeforeRenderOverwriteAngle:F3}, " +
             $"maxBeforeRenderOverwriteMm={1000f * _maxBeforeRenderOverwriteDistance:F3}.");
