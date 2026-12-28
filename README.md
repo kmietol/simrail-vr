@@ -1,10 +1,12 @@
 # SimRail VR Head Tracking
 
 An experimental, single-DLL BepInEx plugin that adds six-degree-of-freedom
-head tracking to SimRail's existing stereoscopic VR view. It reads the Unity
-XR center-eye pose and applies head rotation and translation to the active
-stereo camera. The gameplay camera still follows its game-controlled parent,
-for example when the cab moves or turns.
+head tracking to SimRail's stereoscopic VR view. In the tested setup, the
+Unity XR Oculus libraries provide that 3D view, while this plugin adds the
+missing head tracking. It reads the Unity XR center-eye pose and applies head
+rotation and translation to the active stereo camera. The gameplay camera
+still follows its game-controlled parent, for example when the cab moves or
+turns.
 
 The main menu is placed in world space with a visible mouse pointer in the
 headset. Right-mouse drag uses SimRail's own camera controls; the plugin does
@@ -18,8 +20,11 @@ does not affect gaze aim, but SimRail still handles mouse clicks and dragging.
 - Windows, a 64-bit IL2CPP version of SimRail, and its existing VR rendering
   setup. This version was developed against Unity 2023.1.8f1 and tested with
   a Meta Quest 3, Virtual Desktop, VDXR, and the game's Oculus XR plugin.
-- BepInEx 6 for Unity IL2CPP installed in the game directory. See the
-  [BepInEx documentation](https://docs.bepinex.dev/) for installation.
+- BepInEx for 64-bit Unity IL2CPP installed in the game directory. The tested
+  build was `6.0.0-be.793` (commit `dbc82f05b8ea34833de5b6a723eb60dd8398e0b1`).
+  See the [BepInEx documentation](https://docs.bepinex.dev/) for installation.
+- Unity XR Oculus 4.0.0 native libraries in the game's `SimRail_Data\Plugins`
+  directory. See [Oculus XR libraries](#oculus-xr-libraries).
 - The game must have been started with BepInEx at least once so its
   `BepInEx\interop` assemblies are generated.
 - To build the source: the .NET 6 SDK and the BepInEx core and interop
@@ -27,6 +32,31 @@ does not affect gaze aim, but SimRail still handles mouse clicks and dragging.
   in this repository.
 
 Other game, BepInEx, and XR runtime versions have not been verified.
+The plugin has not been tested with other BepInEx plugins running simultaneously.
+
+## Oculus XR libraries
+
+The tested setup used the Unity XR Oculus 4.0.0 package supplied with Unity
+2023.1.8f1:
+
+```text
+C:\Program Files\Unity 2023.1.8f1\Editor\Data\Resources\PackageManager\Editor\com.unity.xr.oculus-4.0.0.tgz
+```
+
+Extract the archive to a temporary directory, then copy these files from
+`package\Runtime\x64` into SimRail's `SimRail_Data\Plugins` directory:
+
+- `OculusXRPlugin.dll`
+- `OVRPlugin.dll`
+- `AudioPluginOculusSpatializer.dll`
+
+The tested game also has `UnitySubsystemsManifest.json` from the package's
+`package\Runtime` directory in
+`SimRail_Data\UnitySubsystems\OculusXRPlugin`. If the manifest is missing,
+place it there as well. Back up existing files before replacing them. These
+Unity files are not included in this repository. Together with SimRail's
+existing XR integration, they provide stereoscopic VR rendering; the BepInEx
+plugin adds head tracking to that view.
 
 ## Installation
 
@@ -35,10 +65,7 @@ Other game, BepInEx, and XR runtime versions have not been verified.
    `BepInEx` folder, preserving the `plugins` and `config` subfolders. The
    included configuration contains the current settings; back up or keep an
    existing configuration if you do not want it overwritten.
-3. Remove or disable the old `SimRailVrDiagnostics.dll`,
-   `SimRailVrMouseLookFix.dll`, and `SimRailVrProbe.dll` plugins, including
-   copies in plugin subdirectories. Keep any backups outside `BepInEx\plugins`.
-4. Start the VR runtime and SimRail. BepInEx logs plugin loading to
+3. Start the VR runtime and SimRail. BepInEx logs plugin loading to
    `BepInEx\LogOutput.log`.
 
 The plugin does not install or activate VR rendering by itself.
