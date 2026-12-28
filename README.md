@@ -31,9 +31,10 @@ Other game, BepInEx, and XR runtime versions have not been verified.
 ## Installation
 
 1. Exit SimRail.
-2. Obtain `SimRailVrHeadTracking.dll` from a build of this project and copy
-   **only that DLL** to the game's `BepInEx\plugins` directory. A local
-   prebuilt copy, if present, is in `Plugins\HeadTrackingBuild`.
+2. Copy the contents of this repository's `BepInEx` folder into the game's
+   `BepInEx` folder, preserving the `plugins` and `config` subfolders. The
+   included configuration contains the current settings; back up or keep an
+   existing configuration if you do not want it overwritten.
 3. Remove or disable the old `SimRailVrDiagnostics.dll`,
    `SimRailVrMouseLookFix.dll`, and `SimRailVrProbe.dll` plugins, including
    copies in plugin subdirectories. Keep any backups outside `BepInEx\plugins`.
@@ -99,8 +100,10 @@ dotnet build .\Source\SimRailVrHeadTracking.csproj -c Release "-p:GameDir=D:\Ste
 If a local SDK is present in `dotnet-sdk`, use
 `.\dotnet-sdk\dotnet.exe` in place of `dotnet`. That SDK is a local tool,
 not part of the repository. The build output is
-`Source\bin\Release\net6.0\SimRailVrHeadTracking.dll`; install only the DLL
-as described above. Rebuild and restart SimRail after editing the source.
+`Source\bin\Release\net6.0\SimRailVrHeadTracking.dll`. After editing the
+source, rebuild and copy that DLL to the game's `BepInEx\plugins` directory.
+Update the included `BepInEx\plugins\SimRailVrHeadTracking.dll` too when
+distributing a new version. Restart SimRail after installing the DLL.
 
 `LateUpdate` reads and applies the headset pose. Main-menu canvas and pointer
 handling is in the same source file. Configuration is bound in `Load()`;
