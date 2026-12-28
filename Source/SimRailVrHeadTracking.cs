@@ -15,7 +15,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.XR;
 
-[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.9.0")]
+[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.10.3")]
 public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
 {
     internal static ManualLogSource Logger = null!;
@@ -24,7 +24,8 @@ public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
     internal static ConfigEntry<bool> CabHighlightEnabled = null!;
     internal static ConfigEntry<bool> HeadAimEnabled = null!;
     internal static ConfigEntry<float> AimAssistRadius = null!;
-    internal static ConfigEntry<float> CabMouseSensitivity = null!;
+    internal static ConfigEntry<float> GazeVerticalOffsetPercent = null!;
+    internal static bool HeadAimActive;
 
     public override void Load()
     {
@@ -36,13 +37,14 @@ public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
         CabHighlightEnabled = Config.Bind("Interaction", "CabHighlightEnabled", true,
             "Highlight the cab control selected by SimRail's mouse raycast.");
         HeadAimEnabled = Config.Bind("Interaction", "HeadAimEnabled", true,
-            "Aim cab interactions with the headset and use the mouse for small adjustments.");
-        AimAssistRadius = Config.Bind("Interaction", "AimAssistRadiusMeters", 0.025f,
-            "Maximum distance in meters from the mouse ray to a nearby cab control. Zero disables aim assist.");
-        CabMouseSensitivity = Config.Bind("Interaction", "CabMouseSensitivity", 0.25f,
-            "Cab aiming speed relative to the system mouse, from 0.05 to 2.0.");
+            "Enable headset aiming when the plugin starts. F9 toggles it during gameplay.");
+        AimAssistRadius = Config.Bind("Interaction", "AimAssistRadiusMeters", 0.035f,
+            "Maximum distance in meters from the gaze ray to a nearby cab control. Zero disables aim assist.");
+        GazeVerticalOffsetPercent = Config.Bind("Interaction", "GazeVerticalOffsetPercent", -3f,
+            "Vertical gaze offset as a percentage of the viewport height, from -10 to 10. Negative values aim lower.");
+        HeadAimActive = HeadAimEnabled.Value;
         AddComponent<SimRailVrHeadTrackingBehaviour>();
-        Log.LogInfo("Six-degree gameplay tracking loaded. F10 recenters, F9 measures shake, and right mouse rotates the view.");
+        Log.LogInfo("Six-degree gameplay tracking loaded. F9 toggles gaze aim, F10 recenters the headset, and right mouse rotates the view.");
     }
 }
 
@@ -71,16 +73,10 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
     private bool _aimSphereCastLogged;
     private bool _aimSelectionLogged;
     private bool _invalidAimRadiusLogged;
-    private bool _invalidMouseSensitivityLogged;
     private bool _invalidAimViewportLogged;
-    private bool _aimHasMousePosition;
-    private bool _aimHasVirtualPosition;
+    private bool _invalidGazeOffsetLogged;
     private bool _aimHasDirection;
     private bool _aimWasLeftPressed;
-    private bool _aimWarpPending;
-    private Vector2 _aimMousePosition;
-    private Vector2 _aimRawMousePosition;
-    private Vector2 _aimVirtualPosition;
     private Vector3 _aimLocalDirection;
     private Vector3 _aimLastHeadPosition;
     private Quaternion _aimLastHeadRotation;
@@ -142,7 +138,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
     public void Update()
     {
         var mouse = Mouse.current;
-        if (!SimRailVrHeadTrackingPlugin.HeadAimEnabled.Value || !Application.isFocused ||
+        if (!SimRailVrHeadTrackingPlugin.HeadAimActive || !Application.isFocused ||
             _camera == null || _menuMode || _invalidPoseLogged || Camera.main != _camera ||
             _camera.transform.parent != _parent || MainCameraController.GetControllerInstance() == null ||
             mouse == null || mouse.rightButton.isPressed || Cursor.lockState == CursorLockMode.Locked ||
@@ -199,31 +195,49 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         aimTransform.SetPositionAndRotation(headTransform.position, headTransform.rotation);
         var mousePosition = mouse.position.ReadValue();
         var leftPressed = mouse.leftButton.isPressed;
-        if (!UpdateVirtualAimPosition(mouse, mousePosition))
+        var viewport = _aimCamera.pixelRect;
+        if (viewport.width <= 1f || viewport.height <= 1f)
         {
+            if (!_invalidAimViewportLogged)
+            {
+                SimRailVrHeadTrackingPlugin.Logger.LogWarning("Cab aim has an invalid camera viewport; using the game's raycast.");
+                _invalidAimViewportLogged = true;
+            }
             RestoreRaycasterCamera();
             return;
         }
+        _invalidAimViewportLogged = false;
+        var offset = SimRailVrHeadTrackingPlugin.GazeVerticalOffsetPercent.Value;
+        if (float.IsNaN(offset))
+        {
+            if (!_invalidGazeOffsetLogged)
+            {
+                SimRailVrHeadTrackingPlugin.Logger.LogWarning("Gaze vertical offset is NaN; using the game's raycast.");
+                _invalidGazeOffsetLogged = true;
+            }
+            RestoreRaycasterCamera();
+            return;
+        }
+        _invalidGazeOffsetLogged = false;
         var physicalRay = _aimCamera.ScreenPointToRay(new Vector3(mousePosition.x, mousePosition.y, 0f));
-        var virtualRay = _aimCamera.ScreenPointToRay(new Vector3(_aimVirtualPosition.x, _aimVirtualPosition.y, 0f));
-        aimTransform.rotation = Quaternion.FromToRotation(physicalRay.direction, virtualRay.direction) * aimTransform.rotation;
+        var center = viewport.center;
+        var gazeY = center.y + viewport.height * Mathf.Clamp(offset, -10f, 10f) / 100f;
+        var gazeRay = _aimCamera.ScreenPointToRay(new Vector3(center.x, gazeY, 0f));
+        aimTransform.rotation = Quaternion.FromToRotation(physicalRay.direction, gazeRay.direction) * aimTransform.rotation;
         var directionReference = leftPressed && _parent != null ? _parent.rotation : headTransform.rotation;
         var headMoved = Quaternion.Angle(headTransform.rotation, _aimLastHeadRotation) > 0.2f ||
             (headTransform.position - _aimLastHeadPosition).sqrMagnitude > 0.000004f;
         if ((!leftPressed || mouse.leftButton.wasPressedThisFrame || !_aimHasDirection) &&
-            (!_aimHasMousePosition || _aimWasLeftPressed || mouse.leftButton.wasPressedThisFrame ||
-             (_aimVirtualPosition - _aimMousePosition).sqrMagnitude > 0.01f ||
+            (!_aimHasDirection || _aimWasLeftPressed || mouse.leftButton.wasPressedThisFrame ||
              headMoved || Time.unscaledTime >= _nextAimCheck))
         {
             _aimAssistTarget = "none";
-            ApplyAimAssist(raycaster, mousePosition);
+            ApplyAimAssist(raycaster, mousePosition, _aimHasDirection);
             var selectedRay = _aimCamera.ScreenPointToRay(new Vector3(mousePosition.x, mousePosition.y, 0f));
             _aimLocalDirection = Quaternion.Inverse(directionReference) * selectedRay.direction;
             _aimHasDirection = true;
-            _aimMousePosition = _aimVirtualPosition;
             _aimLastHeadRotation = headTransform.rotation;
             _aimLastHeadPosition = headTransform.position;
-            _aimHasMousePosition = true;
             _nextAimCheck = Time.unscaledTime + 0.1f;
         }
         else
@@ -239,60 +253,6 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             SimRailVrHeadTrackingPlugin.Logger.LogInfo("Cab aim: interaction camera assigned.");
             _aimSetupLogged = true;
         }
-    }
-
-    private bool UpdateVirtualAimPosition(Mouse mouse, Vector2 mousePosition)
-    {
-        var viewport = _aimCamera!.pixelRect;
-        if (viewport.width <= 1f || viewport.height <= 1f)
-        {
-            if (!_invalidAimViewportLogged)
-            {
-                SimRailVrHeadTrackingPlugin.Logger.LogWarning("Cab aim has an invalid camera viewport; using the game's raycast.");
-                _invalidAimViewportLogged = true;
-            }
-            return false;
-        }
-        _invalidAimViewportLogged = false;
-        var configuredSensitivity = SimRailVrHeadTrackingPlugin.CabMouseSensitivity.Value;
-        if (float.IsNaN(configuredSensitivity))
-        {
-            if (!_invalidMouseSensitivityLogged)
-            {
-                SimRailVrHeadTrackingPlugin.Logger.LogWarning("Cab mouse sensitivity is NaN; using the game's raycast.");
-                _invalidMouseSensitivityLogged = true;
-            }
-            return false;
-        }
-        _invalidMouseSensitivityLogged = false;
-        var sensitivity = Mathf.Clamp(configuredSensitivity, 0.05f, 2f);
-        if (!_aimHasVirtualPosition)
-        {
-            _aimVirtualPosition = viewport.center;
-            _aimHasVirtualPosition = true;
-        }
-        else if (!_aimWarpPending && (!mouse.leftButton.isPressed || mouse.leftButton.wasPressedThisFrame))
-        {
-            _aimVirtualPosition += (mousePosition - _aimRawMousePosition) * sensitivity;
-        }
-        _aimWarpPending = false;
-        _aimRawMousePosition = mousePosition;
-        var center = viewport.center;
-        _aimVirtualPosition = new Vector2(
-            Mathf.Clamp(_aimVirtualPosition.x, center.x - viewport.width * 0.15f, center.x + viewport.width * 0.15f),
-            Mathf.Clamp(_aimVirtualPosition.y, center.y - viewport.height * 0.15f, center.y + viewport.height * 0.15f));
-
-        var margin = Mathf.Clamp(Mathf.Min(viewport.width, viewport.height) * 0.02f, 4f, 20f);
-        if (!mouse.leftButton.isPressed && !_aimWasLeftPressed && !mouse.rightButton.isPressed &&
-            !mouse.middleButton.isPressed && !mouse.forwardButton.isPressed && !mouse.backButton.isPressed &&
-            viewport.Contains(mousePosition) &&
-            (mousePosition.x <= viewport.xMin + margin || mousePosition.x >= viewport.xMax - margin ||
-             mousePosition.y <= viewport.yMin + margin || mousePosition.y >= viewport.yMax - margin))
-        {
-            mouse.WarpCursorPosition(viewport.center);
-            _aimWarpPending = true;
-        }
-        return true;
     }
 
     private void RefreshHeadAimPose(Camera camera)
@@ -312,7 +272,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             aimTransform.rotation;
     }
 
-    private void ApplyAimAssist(CameraOnMouseRaycast raycaster, Vector2 mousePosition)
+    private void ApplyAimAssist(CameraOnMouseRaycast raycaster, Vector2 mousePosition, bool keepSelection)
     {
         var configuredRadius = SimRailVrHeadTrackingPlugin.AimAssistRadius.Value;
         if (float.IsNaN(configuredRadius))
@@ -340,13 +300,28 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             SimRailVrHeadTrackingPlugin.Logger.LogInfo("Cab aim assist: direct ray completed.");
             _aimDirectRayLogged = true;
         }
-        if (hasDirectHit && directHit.collider != null &&
-            directHit.collider.GetComponentInParent<PhysicsInteractionInput_Base>() != null)
+        var directCollider = hasDirectHit ? directHit.collider : null;
+        var directControl = directCollider == null ? null :
+            directCollider.GetComponentInParent<PhysicsInteractionInput_Base>();
+        var directTrigger = directCollider == null ? null :
+            directCollider.GetComponentInParent<MouseHittableTrigger>();
+        var directTarget = directControl != null ? directControl.gameObject :
+            directTrigger != null ? directTrigger.gameObject : null;
+        var selectedTarget = keepSelection && _highlightTarget != null && _highlightOutlineCount > 0
+            ? _highlightTarget : null;
+        var selectedControl = CameraOnMouseRaycast.m_LastPhysicsBtn;
+        var selectedTrigger = CameraOnMouseRaycast.m_LastHit;
+        if (selectedTarget != null &&
+            (selectedControl == null || selectedControl.gameObject != selectedTarget) &&
+            (selectedTrigger == null || selectedTrigger.gameObject != selectedTarget))
+            selectedTarget = null;
+        if (directTarget != null && (selectedTarget == null || directTarget == selectedTarget))
             return;
 
         if (!_aimSphereCastLogged)
             SimRailVrHeadTrackingPlugin.Logger.LogInfo("Cab aim assist: checking nearby controls.");
-        var hits = Physics.SphereCastAll(ray, radius, raycaster.MaxDistance, mask,
+        var holdRadius = selectedTarget == null ? radius : radius * 1.5f;
+        var hits = Physics.SphereCastAll(ray, holdRadius, raycaster.MaxDistance, mask,
             QueryTriggerInteraction.UseGlobal);
         if (!_aimSphereCastLogged)
         {
@@ -355,14 +330,26 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         }
         var bestDistance = radius * radius;
         var bestPoint = Vector3.zero;
-        PhysicsInteractionInput_Base? bestControl = null;
+        GameObject? bestTarget = null;
+        var heldDistance = holdRadius * holdRadius;
+        var heldPoint = Vector3.zero;
+        GameObject? heldTarget = null;
         foreach (var hit in hits)
         {
             var collider = hit.collider;
             if (collider == null)
                 continue;
             var control = collider.GetComponentInParent<PhysicsInteractionInput_Base>();
-            if (control == null || !control.isActiveAndEnabled)
+            var trigger = selectedTarget == null ? null : collider.GetComponentInParent<MouseHittableTrigger>();
+            var tooltip = collider.GetComponentInParent<GeneralTooltipController>();
+            var tooltipOutlines = tooltip == null ? null : tooltip.outlinesCustomPass;
+            var candidate = control != null && control.isActiveAndEnabled ? control.gameObject :
+                tooltip != null && tooltip.isActiveAndEnabled && tooltipOutlines != null && tooltipOutlines.Length > 0
+                    ? tooltip.gameObject : null;
+            var matchesSelected = selectedTarget != null &&
+                ((control != null && control.isActiveAndEnabled && control.gameObject == selectedTarget) ||
+                 (trigger != null && trigger.isActiveAndEnabled && trigger.gameObject == selectedTarget));
+            if (!matchesSelected && candidate == null)
                 continue;
             var point = hit.point - hit.normal * 0.002f;
             var offset = point - ray.origin;
@@ -370,25 +357,49 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             if (alongRay <= 0f)
                 continue;
             var distance = (offset - ray.direction * alongRay).sqrMagnitude;
-            if (distance >= bestDistance)
+            var improvesHeld = matchesSelected && distance < heldDistance;
+            var improvesBest = directTarget == null && candidate != null && distance < bestDistance;
+            if (!improvesHeld && !improvesBest)
                 continue;
             var toPoint = point - _aimCamera.transform.position;
             if (toPoint.sqrMagnitude < 0.000001f ||
                 !Physics.Raycast(_aimCamera.transform.position, toPoint.normalized, out RaycastHit verifiedHit,
                     raycaster.MaxDistance, mask, QueryTriggerInteraction.UseGlobal) ||
-                verifiedHit.collider == null ||
-                verifiedHit.collider.GetComponentInParent<PhysicsInteractionInput_Base>() != control)
+                verifiedHit.collider == null)
                 continue;
-            bestDistance = distance;
-            bestPoint = point;
-            bestControl = control;
+            var verifiedControl = verifiedHit.collider.GetComponentInParent<PhysicsInteractionInput_Base>();
+            var verifiedTrigger = verifiedHit.collider.GetComponentInParent<MouseHittableTrigger>();
+            improvesHeld = improvesHeld &&
+                ((verifiedControl != null && verifiedControl.gameObject == selectedTarget) ||
+                 (verifiedTrigger != null && verifiedTrigger.gameObject == selectedTarget));
+            improvesBest = improvesBest &&
+                ((verifiedControl != null && verifiedControl.gameObject == candidate) ||
+                 (verifiedTrigger != null && verifiedTrigger.gameObject == candidate));
+            if (improvesHeld)
+            {
+                heldDistance = distance;
+                heldPoint = point;
+                heldTarget = selectedTarget;
+            }
+            if (improvesBest)
+            {
+                bestDistance = distance;
+                bestPoint = point;
+                bestTarget = candidate;
+            }
         }
-        if (bestControl == null)
+        if (heldTarget != null)
+        {
+            bestPoint = heldPoint;
+        }
+        else if (directTarget != null)
+            return;
+        if (heldTarget == null && bestTarget == null)
             return;
 
         var direction = (bestPoint - _aimCamera.transform.position).normalized;
         _aimCamera.transform.rotation = Quaternion.FromToRotation(ray.direction, direction) * _aimCamera.transform.rotation;
-        _aimAssistTarget = bestControl.name;
+        _aimAssistTarget = heldTarget != null ? heldTarget.name + " (held)" : bestTarget!.name;
         if (!_aimSelectionLogged)
         {
             SimRailVrHeadTrackingPlugin.Logger.LogInfo("Cab aim assist: selected a nearby control.");
@@ -403,11 +414,8 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         _aimRaycaster = null;
         _nativeRayCamera = null;
         _aimAssistTarget = "none";
-        _aimHasMousePosition = false;
-        _aimHasVirtualPosition = false;
         _aimHasDirection = false;
         _aimWasLeftPressed = false;
-        _aimWarpPending = false;
     }
 
     private void ReleaseInteractionCamera()
@@ -465,12 +473,28 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         var keyboard = Keyboard.current;
         if (Application.isFocused && keyboard != null && keyboard.f9Key.wasPressedThisFrame)
         {
-            if (keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed)
-                RecenterCabAim();
-            else if (_measuring)
-                EndMeasurement("stopped by F9");
-            else
-                StartMeasurement();
+            if (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed)
+            {
+                if (_measuring)
+                    EndMeasurement("stopped by Shift+F9");
+                else
+                    StartMeasurement();
+            }
+            else if (!keyboard.leftCtrlKey.isPressed && !keyboard.rightCtrlKey.isPressed)
+            {
+                var mouse = Mouse.current;
+                if (!menuMode && mouse != null && !mouse.leftButton.isPressed && !mouse.rightButton.isPressed &&
+                    !InGameMenuBehaviour.IsAnyMenuOpened)
+                {
+                    SimRailVrHeadTrackingPlugin.HeadAimActive = !SimRailVrHeadTrackingPlugin.HeadAimActive;
+                    RestoreRaycasterCamera();
+                    ClearCabHighlight();
+                    SimRailVrHeadTrackingPlugin.Logger.LogInfo(
+                        $"Gaze aiming {(SimRailVrHeadTrackingPlugin.HeadAimActive ? "enabled" : "disabled")}.");
+                }
+                else
+                    SimRailVrHeadTrackingPlugin.Logger.LogWarning("Cannot toggle gaze aim in the current state.");
+            }
         }
         if (Application.isFocused && keyboard != null && keyboard.f10Key.wasPressedThisFrame)
         {
@@ -500,7 +524,9 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         }
         ApplyPose(transform);
         if (menuMode)
+        {
             UpdateMenuPointer(camera);
+        }
         else
         {
             RefreshHeadAimPose(camera);
@@ -580,41 +606,6 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         _mouseCaptured = false;
     }
 
-    private void RecenterCabAim()
-    {
-        var mouse = Mouse.current;
-        if (_menuMode || _camera == null || !SimRailVrHeadTrackingPlugin.HeadAimEnabled.Value ||
-            mouse == null || mouse.leftButton.isPressed || mouse.rightButton.isPressed ||
-            mouse.middleButton.isPressed || mouse.forwardButton.isPressed || mouse.backButton.isPressed ||
-            InGameMenuBehaviour.IsAnyMenuOpened || CameraOnMouseRaycast.Instance == null ||
-            !CameraOnMouseRaycast.IsEnabled())
-        {
-            SimRailVrHeadTrackingPlugin.Logger.LogWarning("Cab aim could not be recentered in the current state.");
-            return;
-        }
-        var viewport = _camera.pixelRect;
-        if (viewport.width <= 1f || viewport.height <= 1f)
-        {
-            SimRailVrHeadTrackingPlugin.Logger.LogWarning("Cab aim could not be recentered because the camera viewport is invalid.");
-            return;
-        }
-
-        ReleaseMouse();
-        Cursor.lockState = CursorLockMode.None;
-        _freeCursorLock = Cursor.lockState;
-        _freeCursorVisible = Cursor.visible;
-        _hasFreeCursorState = true;
-        _aimVirtualPosition = viewport.center;
-        _aimRawMousePosition = mouse.position.ReadValue();
-        _aimHasVirtualPosition = true;
-        _aimHasMousePosition = false;
-        _aimHasDirection = false;
-        _aimWasLeftPressed = false;
-        mouse.WarpCursorPosition(viewport.center);
-        _aimWarpPending = true;
-        SimRailVrHeadTrackingPlugin.Logger.LogInfo("Cab aim recentered.");
-    }
-
     private void ReleaseCamera()
     {
         if (_measuring)
@@ -642,7 +633,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
     private void UpdateCabHighlight()
     {
         var mouse = Mouse.current;
-        if (!SimRailVrHeadTrackingPlugin.CabHighlightEnabled.Value || !Application.isFocused ||
+        if (!SimRailVrHeadTrackingPlugin.HeadAimActive || !SimRailVrHeadTrackingPlugin.CabHighlightEnabled.Value || !Application.isFocused ||
             mouse == null || mouse.rightButton.isPressed || InGameMenuBehaviour.IsAnyMenuOpened ||
             CameraOnMouseRaycast.Instance == null || !CameraOnMouseRaycast.IsEnabled() ||
             CameraOnMouseRaycast.LastHitObject == null)
@@ -684,7 +675,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         {
             _nextHighlightWarning = Time.unscaledTime + 5f;
             SimRailVrHeadTrackingPlugin.Logger.LogWarning(
-                $"No active outline found for selected cab object '{target.name}'; press F9 for selection details.");
+                $"No active outline found for selected cab object '{target.name}'; press Shift+F9 for selection details.");
         }
     }
 
@@ -978,8 +969,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             $"pluginEnabled={_enabledCabOutlines.Count}.");
         SimRailVrHeadTrackingPlugin.Logger.LogInfo(
             $"UI cabAim: active={(_aimRaycaster != null && _aimCamera != null && _aimRaycaster.m_Camera == _aimCamera)}, " +
-            $"assist={_aimAssistTarget}, virtualMouse={_aimVirtualPosition}, " +
-            $"sensitivity={SimRailVrHeadTrackingPlugin.CabMouseSensitivity.Value:F2}, " +
+            $"assist={_aimAssistTarget}, enabled={SimRailVrHeadTrackingPlugin.HeadAimActive}, " +
             $"configuredRadius={SimRailVrHeadTrackingPlugin.AimAssistRadius.Value:F3}m.");
         var canvases = UnityEngine.Object.FindObjectsOfType<Canvas>();
         foreach (var canvas in canvases)
