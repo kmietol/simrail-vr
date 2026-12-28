@@ -18,6 +18,7 @@
     <Reference Include="UnityEngine.UIModule" HintPath="$(GameDir)\BepInEx\interop\UnityEngine.UIModule.dll" Private="false" />
     <Reference Include="UnityEngine.UI" HintPath="$(GameDir)\BepInEx\interop\UnityEngine.UI.dll" Private="false" />
     <Reference Include="UnityEngine.XRModule" HintPath="$(GameDir)\BepInEx\interop\UnityEngine.XRModule.dll" Private="false" />
+    <Reference Include="UnityEngine.VRModule" HintPath="$(GameDir)\BepInEx\interop\UnityEngine.VRModule.dll" Private="false" />
     <Reference Include="Unity.InputSystem" HintPath="$(GameDir)\BepInEx\interop\Unity.InputSystem.dll" Private="false" />
     <Reference Include="Assembly-CSharp" HintPath="$(GameDir)\BepInEx\interop\Assembly-CSharp.dll" Private="false" />
   </ItemGroup>

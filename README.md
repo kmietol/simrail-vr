@@ -47,6 +47,9 @@ The plugin does not install or activate VR rendering by itself.
 
 - **F10:** recenter the headset pose. Look forward in a comfortable position
   before pressing it.
+- **Ctrl+F10:** toggle the experimental before-render pose update in gameplay.
+  It requires `Tracking.SmoothingSeconds = 0`. The included configuration
+  enables it at startup; the plugin default is off.
 - **F9:** toggle gaze aiming and cab highlighting on or
   off during gameplay. When off, SimRail's normal mouse selection is restored.
 - **Right mouse drag:** rotate the game camera. Mouse sensitivity is configured
@@ -54,7 +57,8 @@ The plugin does not install or activate VR rendering by itself.
 - **Shift+F9:** start a 10-second shake measurement and log an active UI
   snapshot. Press Shift+F9 again to stop it early. The game window must be focused.
 
-Shift+F9 records frame-time and motion statistics, active screen-space canvas names,
+Shift+F9 records frame-time and motion statistics, eye texture dimensions and
+scales, active screen-space canvas names,
 mouse position, the currently hovered cab object, and highlight and aim
 information when available. It does not record individual headset poses. Review
 `BepInEx\LogOutput.log` before sharing it.
@@ -68,6 +72,7 @@ the game to apply changes reliably.
 | Section | Setting | Default | Effective range | Description |
 | --- | --- | --- | --- | --- |
 | `Tracking` | `SmoothingSeconds` | `0` | `0` to `0.1` seconds | Pose filter time. Zero uses the raw pose; larger values reduce responsiveness and can increase perceived lag. |
+| `Tracking` | `LatePoseUpdate` | `false` | `true` or `false` | Experimentally refresh the gameplay pose just before rendering; requires zero smoothing. Ctrl+F10 toggles it for the current session. |
 | `Menu` | `PanelDistanceMeters` | `10` | `1` to `10` meters | Distance to the world-space main-menu panels. |
 | `Menu` | `BlackBackground` | `true` | `true` or `false` | Use a black background behind the main menu when the game's cubemap shader supports it. |
 | `Interaction` | `CabHighlightEnabled` | `true` | `true` or `false` | Experimentally highlight the control selected by the game's mouse raycast. |
@@ -77,6 +82,26 @@ the game to apply changes reliably.
 
 Values outside these ranges are clamped. Existing configuration values are
 preserved when the plugin is updated.
+
+## Comparing judder
+
+In the same stationary cab, with the game window focused, press Shift+F9 and
+move your head gently for 10 seconds. Press Ctrl+F10 to switch modes, then
+repeat Shift+F9 with similar head movements. Ctrl+F10 switches between the
+original and experimental behavior; F10 recenters. Stop the test if it is
+uncomfortable. Check the BepInEx log for
+the measurement results, whether late pose was enabled, and whether
+`beforeRenderSamples` is nonzero. A missing valid before-render callback
+automatically disables the experiment.
+
+The frame-budget counts compare Unity frame time against 90 Hz and 72 Hz
+budgets; they are not compositor dropped-frame counts. Use Virtual Desktop's
+performance overlay to compare game FPS, streaming latency and dropped frames
+at the headset's actual refresh rate. Compare identical graphics and Virtual
+Desktop settings, then try changing anti-aliasing or other effects. The game's
+desktop resolution setting may not change VR resolution; the logged eye
+texture dimensions help check that. Eye texture dimensions alone do not prove
+the headset's final rendered or displayed resolution.
 
 ## Build and modify
 
@@ -106,7 +131,8 @@ source, rebuild and copy that DLL to the game's `BepInEx\plugins` directory.
 Update the included `BepInEx\plugins\SimRailVrHeadTracking.dll` too when
 distributing a new version. Restart SimRail after installing the DLL.
 
-`LateUpdate` reads and applies the headset pose. Main-menu canvas and pointer
+`LateUpdate` reads and applies the headset pose. When enabled, the experimental
+before-render callback resamples the unsmoothed gameplay pose. Main-menu canvas and pointer
 handling is in the same source file. Configuration is bound in `Load()`;
 the Shift+F9 logging helpers are near the end of the file. The project references
 the installed game's generated interop DLLs rather than shipping them.
