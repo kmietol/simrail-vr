@@ -69,6 +69,7 @@ the game to apply changes reliably.
 | --- | --- | --- | --- | --- |
 | `Tracking` | `SmoothingSeconds` | `0` | `0` to `0.1` seconds | Pose filter time. Zero uses the raw pose; larger values reduce responsiveness and can increase perceived lag. |
 | `Menu` | `PanelDistanceMeters` | `10` | `1` to `10` meters | Distance to the world-space main-menu panels. |
+| `Menu` | `BlackBackground` | `true` | `true` or `false` | Use a black background behind the main menu when the game's cubemap shader supports it. |
 | `Interaction` | `CabHighlightEnabled` | `true` | `true` or `false` | Experimentally highlight the control selected by the game's mouse raycast. |
 | `Interaction` | `HeadAimEnabled` | `true` | `true` or `false` | Whether gaze aiming starts enabled; F9 toggles it for the current session. |
 | `Interaction` | `AimAssistRadiusMeters` | `0.035` | `0` to `0.1` meters | Maximum distance from the gaze ray to a nearby control; zero disables assistance. Requires head aim. |

@@ -15,12 +15,13 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.XR;
 
-[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.10.3")]
+[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.11.2")]
 public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
 {
     internal static ManualLogSource Logger = null!;
     internal static ConfigEntry<float> SmoothingSeconds = null!;
     internal static ConfigEntry<float> MenuPanelDistance = null!;
+    internal static ConfigEntry<bool> MenuBlackBackground = null!;
     internal static ConfigEntry<bool> CabHighlightEnabled = null!;
     internal static ConfigEntry<bool> HeadAimEnabled = null!;
     internal static ConfigEntry<float> AimAssistRadius = null!;
@@ -34,6 +35,8 @@ public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
             "Pose smoothing time in seconds, from 0 to 0.1. Zero uses the raw headset pose.");
         MenuPanelDistance = Config.Bind("Menu", "PanelDistanceMeters", 10f,
             "Distance to the main menu in meters, from 1 to 10.");
+        MenuBlackBackground = Config.Bind("Menu", "BlackBackground", true,
+            "Use a black background behind the main menu.");
         CabHighlightEnabled = Config.Bind("Interaction", "CabHighlightEnabled", true,
             "Highlight the cab control selected by SimRail's mouse raycast.");
         HeadAimEnabled = Config.Bind("Interaction", "HeadAimEnabled", true,
@@ -92,6 +95,10 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
     private float _nextMenuScan;
     private Vector3 _menuOrigin;
     private Quaternion _menuRotation;
+    private GameObject? _menuBackground;
+    private Material? _menuBackgroundMaterial;
+    private Material? _menuBackgroundSource;
+    private bool _menuBackgroundUnsupportedLogged;
     private GameObject? _menuPointer;
     private Canvas? _pointerCanvas;
     private bool _menuCursorCaptured;
@@ -525,6 +532,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         ApplyPose(transform);
         if (menuMode)
         {
+            UpdateMenuBackground(camera);
             UpdateMenuPointer(camera);
         }
         else
@@ -612,6 +620,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             EndMeasurement("camera changed or tracking stopped");
         ReleaseInteractionCamera();
         ClearCabHighlight();
+        RestoreMenuBackground();
         ReleaseMenuPointer();
         RestoreMenuCanvases();
         if (_camera != null && _hasAppliedPose)
@@ -779,6 +788,72 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             canvas.renderMode = RenderMode.WorldSpace;
             SimRailVrHeadTrackingPlugin.Logger.LogInfo($"Anchored menu canvas '{canvas.name}'.");
         }
+    }
+
+    private void UpdateMenuBackground(Camera camera)
+    {
+        var source = RenderSettings.skybox;
+        if (!SimRailVrHeadTrackingPlugin.MenuBlackBackground.Value || source == null)
+        {
+            RestoreMenuBackground();
+            return;
+        }
+        if (_menuBackground != null && _menuBackgroundSource == source)
+            return;
+        RestoreMenuBackground();
+        if (source.shader == null || source.shader.name != "Skybox/Cubemap" || !source.HasProperty("_Tint"))
+        {
+            if (!_menuBackgroundUnsupportedLogged)
+            {
+                SimRailVrHeadTrackingPlugin.Logger.LogWarning("Menu skybox cannot be tinted black; leaving the background unchanged.");
+                _menuBackgroundUnsupportedLogged = true;
+            }
+            return;
+        }
+        var mask = camera.cullingMask;
+        var layer = 0;
+        while (layer < 32 && (mask & (1 << layer)) == 0)
+            layer++;
+        if (layer == 32)
+        {
+            if (!_menuBackgroundUnsupportedLogged)
+            {
+                SimRailVrHeadTrackingPlugin.Logger.LogWarning("Menu camera has no visible layers; leaving the background unchanged.");
+                _menuBackgroundUnsupportedLogged = true;
+            }
+            return;
+        }
+        _menuBackgroundUnsupportedLogged = false;
+        _menuBackgroundSource = source;
+        _menuBackgroundMaterial = new Material(source);
+        _menuBackgroundMaterial.SetColor("_Tint", Color.black);
+        _menuBackgroundMaterial.renderQueue = 2999;
+        _menuBackground = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        _menuBackground.name = "SimRail VR black menu background";
+        _menuBackground.layer = layer;
+        var collider = _menuBackground.GetComponent<BoxCollider>();
+        if (collider != null)
+            collider.enabled = false;
+        _menuBackground.GetComponent<Renderer>().sharedMaterial = _menuBackgroundMaterial;
+        var background = _menuBackground.transform;
+        background.SetParent(camera.transform, false);
+        background.localPosition = Vector3.zero;
+        background.localRotation = Quaternion.identity;
+        var halfSize = Mathf.Min(Mathf.Max(Mathf.Clamp(SimRailVrHeadTrackingPlugin.MenuPanelDistance.Value, 1f, 10f) * 2f, 20f),
+            camera.farClipPlane * 0.5f);
+        background.localScale = Vector3.one * (halfSize * 2f);
+        SimRailVrHeadTrackingPlugin.Logger.LogInfo("Created black menu background.");
+    }
+
+    private void RestoreMenuBackground()
+    {
+        if (_menuBackground != null)
+            UnityEngine.Object.Destroy(_menuBackground);
+        if (_menuBackgroundMaterial != null)
+            UnityEngine.Object.Destroy(_menuBackgroundMaterial);
+        _menuBackground = null;
+        _menuBackgroundMaterial = null;
+        _menuBackgroundSource = null;
     }
 
     private bool HasMenuCanvas(Canvas canvas)
@@ -953,6 +1028,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
                 $"root={(root == null ? "none" : root.name)}, " +
                 $"rootMode={(root == null ? "none" : root.renderMode.ToString())}.");
         }
+
         var cameraRaycaster = CameraOnMouseRaycast.Instance;
         if (cameraRaycaster != null)
         {
