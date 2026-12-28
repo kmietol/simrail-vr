@@ -114,35 +114,8 @@ preserved when the plugin is updated.
 
 ## VR resolution
 
-The game has no separate VR resolution setting. In testing, changing its
-resolution affected the desktop view but did not visibly change the headset
-image; anti-aliasing and other effects did. The VR resolution appears fixed
-from the in-game settings, but whether it is hardcoded is not confirmed.
-The plugin does not currently offer a VR resolution setting.
-
-The tested Quest 3 setup reported eye textures of 2112 x 2304 pixels per eye.
-This is an observation, not a guaranteed resolution for other setups or the
-headset's final displayed resolution.
-
-## Comparing judder
-
-In the same stationary cab, with the game window focused, press Shift+F9 and
-move your head gently for 10 seconds. Press Ctrl+F10 to switch modes, then
-repeat Shift+F9 with similar head movements. Ctrl+F10 switches between the
-original and experimental behavior; F10 recenters. Stop the test if it is
-uncomfortable. Check the BepInEx log for
-the measurement results, whether late pose was enabled, and whether
-`beforeRenderSamples` is nonzero. If before-render poses are temporarily
-unavailable, the plugin uses the normal pose and keeps retrying.
-
-The frame-budget counts compare Unity frame time against 90 Hz and 72 Hz
-budgets; they are not compositor dropped-frame counts. Use Virtual Desktop's
-performance overlay to compare game FPS, streaming latency and dropped frames
-at the headset's actual refresh rate. Compare identical graphics and Virtual
-Desktop settings, then try changing anti-aliasing or other effects. The game's
-desktop resolution setting may not change VR resolution; the logged eye
-texture dimensions help check that. Eye texture dimensions alone do not prove
-the headset's final rendered or displayed resolution.
+VR resolution is set in Virtual Desktop, not in the game's settings. In the tested setup,
+resolution was set to `Medium` (2112 x 2304 pixels per eye) in Virtual Desktop on an Acer laptop with an Nvidia RTX 3070 graphics card.
 
 ## Build and modify
 
