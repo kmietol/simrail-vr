@@ -1,6 +1,6 @@
 # SimRail VR Head Tracking
 
-**Controller branch plugin version: 0.13.1**
+**Controller branch plugin version: 0.13.2**
 
 An experimental, single-DLL BepInEx plugin that adds six-degree-of-freedom
 head tracking to SimRail's stereoscopic VR view. In the tested setup, the
@@ -15,6 +15,9 @@ headset. Right-mouse drag uses SimRail's own camera controls; the plugin does
 not add a second mouse rotation. In gameplay, colored spheres mark the tracked
 controllers. Reach toward a cab control to highlight it, then use the trigger
 to operate it. Both controllers work independently.
+The gameplay HUD, including door choices and scenario dialogs, is head-fixed.
+Point a controller at a dialog and use its trigger, or use the mouse. HUD
+clarity can vary with SimRail's display settings and UI assets.
 
 Feel free to use and modify this project's own code however you like :)
 The included Il2CppInterop runtime is separately licensed; see the
@@ -112,6 +115,10 @@ The plugin does not install or activate VR rendering by itself.
 - **Left/right controller:** reach to within 8 cm of a cab control to highlight
   it. Press the trigger for buttons; hold the trigger and move your hand for
   levers and other drag-style controls. Release the trigger to let go.
+- **Controller pointer:** point at the gameplay HUD and press the trigger to
+  interact with dialogs. Hold and move the pointer to drag UI controls.
+- **Mouse:** interact with gameplay HUD dialogs when the game shows the cursor.
+- **G:** toggle SimRail's HUD; VR pointers remain available for visible dialogs.
 - **Right mouse drag:** rotate the game camera. Mouse sensitivity is configured
   in SimRail, not in this plugin.
 - **W/A/S/D:** use SimRail's seated cab-lean controls. The plugin applies the
@@ -139,6 +146,8 @@ the game to apply changes reliably.
 | `Tracking` | `LeanScale` | `0.15` | `0` to `1` | Scale SimRail's seated lean offset for VR. Zero disables virtual leaning; one uses the full native offset. |
 | `Menu` | `PanelDistanceMeters` | `10` | `1` to `10` meters | Distance to the world-space main-menu panels. |
 | `Menu` | `BlackBackground` | `true` | `true` or `false` | Use a black background behind the main menu when the game's cubemap shader supports it. |
+| `GameplayHUD` | `Enabled` | `true` | `true` or `false` | Display the gameplay HUD and its dialogs in the headset. |
+| `GameplayHUD` | `PanelDistanceMeters` | `1` | `0.3` to `5` meters | Distance to the head-fixed gameplay HUD; also kept beyond the camera's near clipping plane. |
 | `Interaction` | `CabHighlightEnabled` | `true` | `true` or `false` | Highlight controls within reach of either VR controller. |
 | `Controls` | `RecenterKey` | `F10` | Keyboard key or `None` | Key to recenter the headset; use without Ctrl. |
 | `Controls` | `LatePoseToggleKey` | `F10` | Keyboard key or `None` | Hold Ctrl and press this key to toggle late pose update. |
@@ -245,7 +254,7 @@ and `$runtime` as shown above first. Keep the backup until it is no longer neede
 
 ## Known limitations
 
-- Gameplay HUD and pause/settings overlays are not visible in the headset.
+- Pause/settings overlays are not visible in the headset.
   Use the desktop view for them.
 - Controller interaction depends on the XR runtime exposing both controller
   poses and trigger inputs to Unity. The markers and grab movement are
