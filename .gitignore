@@ -2,5 +2,6 @@
 /Plugins/
 /Source/bin/
 /Source/obj/
+/com.unity.xr.oculus-4.0.0.tgz
 .vs/
 *.user
