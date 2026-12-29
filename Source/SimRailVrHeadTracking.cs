@@ -17,7 +17,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.XR;
 
-[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.13.2")]
+[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.13.3")]
 public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
 {
     internal static ManualLogSource Logger = null!;
@@ -29,6 +29,7 @@ public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
     internal static ConfigEntry<bool> GameplayHudEnabled = null!;
     internal static ConfigEntry<float> GameplayHudDistance = null!;
     internal static ConfigEntry<bool> CabHighlightEnabled = null!;
+    internal static ConfigEntry<float> CabControlSensitivity = null!;
     internal static ConfigEntry<Key> RecenterKey = null!;
     internal static ConfigEntry<Key> LatePoseToggleKey = null!;
     internal static ConfigEntry<Key> MeasurementKey = null!;
@@ -52,6 +53,8 @@ public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
             "Distance to the gameplay HUD in meters, from 0.3 to 5.");
         CabHighlightEnabled = Config.Bind("Interaction", "CabHighlightEnabled", true,
             "Highlight cab controls within reach of either VR controller.");
+        CabControlSensitivity = Config.Bind("Interaction", "CabControlSensitivity", 0.5f,
+            "Controller hand-motion sensitivity for drag-style cab controls, from 0.1 to 5. 1 uses the original sensitivity.");
         RecenterKey = Config.Bind("Controls", "RecenterKey", Key.F10,
             "Key to recenter the headset. Use without Ctrl.");
         LatePoseToggleKey = Config.Bind("Controls", "LatePoseToggleKey", Key.F10,
@@ -164,6 +167,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
     private Vector3 _leanOffset;
     private bool _invalidLeanLogged;
     private bool _invalidLeanScaleLogged;
+    private bool _invalidCabControlSensitivityLogged;
     private bool _menuMode;
     private float _nextMenuScan;
     private Vector3 _menuOrigin;
@@ -1141,7 +1145,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             UpdateHeldControllerInput(_rightController);
     }
 
-    private static void UpdateHeldControllerInput(ControllerPointerState pointer)
+    private void UpdateHeldControllerInput(ControllerPointerState pointer)
     {
         var control = pointer.HeldControl;
         if (control == null || !pointer.TriggerPressed)
@@ -1163,6 +1167,22 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             {
                 var viewMovement = pointer.GrabTrackingToView * movement;
                 input = new Vector2(viewMovement.x, viewMovement.y + viewMovement.z) * HandMotionPixelsPerMeter;
+            }
+            if (!pointer.HeldIsContinuousButton)
+            {
+                var sensitivity = SimRailVrHeadTrackingPlugin.CabControlSensitivity.Value;
+                if (!Finite(sensitivity))
+                {
+                    if (!_invalidCabControlSensitivityLogged)
+                    {
+                        SimRailVrHeadTrackingPlugin.Logger.LogWarning("Cab control sensitivity is invalid; using 0.5.");
+                        _invalidCabControlSensitivityLogged = true;
+                    }
+                    sensitivity = 0.5f;
+                }
+                else
+                    _invalidCabControlSensitivityLogged = false;
+                input *= Mathf.Clamp(sensitivity, 0.1f, 5f);
             }
             if (input.sqrMagnitude > 0f || pointer.HeldIsContinuousButton)
                 control.Hold(input);

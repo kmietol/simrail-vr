@@ -1,6 +1,6 @@
 # SimRail VR Head Tracking
 
-**Controller branch plugin version: 0.13.2**
+**Controller branch plugin version: 0.13.3**
 
 An experimental, single-DLL BepInEx plugin that adds six-degree-of-freedom
 head tracking to SimRail's stereoscopic VR view. In the tested setup, the
@@ -115,6 +115,8 @@ The plugin does not install or activate VR rendering by itself.
 - **Left/right controller:** reach to within 8 cm of a cab control to highlight
   it. Press the trigger for buttons; hold the trigger and move your hand for
   levers and other drag-style controls. Release the trigger to let go.
+  Adjust `Interaction.CabControlSensitivity` to change how much hand movement
+  is needed; the default `0.5` halves the original sensitivity.
 - **Controller pointer:** point at the gameplay HUD and press the trigger to
   interact with dialogs. Hold and move the pointer to drag UI controls.
 - **Mouse:** interact with gameplay HUD dialogs when the game shows the cursor.
@@ -149,6 +151,7 @@ the game to apply changes reliably.
 | `GameplayHUD` | `Enabled` | `true` | `true` or `false` | Display the gameplay HUD and its dialogs in the headset. |
 | `GameplayHUD` | `PanelDistanceMeters` | `1` | `0.3` to `5` meters | Distance to the head-fixed gameplay HUD; also kept beyond the camera's near clipping plane. |
 | `Interaction` | `CabHighlightEnabled` | `true` | `true` or `false` | Highlight controls within reach of either VR controller. |
+| `Interaction` | `CabControlSensitivity` | `0.5` | `0.1` to `5` | Hand-motion sensitivity for drag-style cab controls; `1` restores the original sensitivity. Does not affect buttons or HUD pointers. |
 | `Controls` | `RecenterKey` | `F10` | Keyboard key or `None` | Key to recenter the headset; use without Ctrl. |
 | `Controls` | `LatePoseToggleKey` | `F10` | Keyboard key or `None` | Hold Ctrl and press this key to toggle late pose update. |
 | `Controls` | `MeasurementKey` | `F9` | Keyboard key or `None` | Hold Shift and press this key to start or stop the shake measurement. |
