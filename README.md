@@ -10,10 +10,9 @@ turns.
 
 The main menu is placed in world space with a visible mouse pointer in the
 headset. Right-mouse drag uses SimRail's own camera controls; the plugin does
-not add a second mouse rotation. In gameplay, aim with your headset near the
-center of your view. Selected cab controls are highlighted;
-optional aim assistance steers selection toward nearby controls. Mouse movement
-does not affect gaze aim, but SimRail still handles mouse clicks and dragging.
+not add a second mouse rotation. In gameplay, colored spheres mark the tracked
+controllers. Reach toward a cab control to highlight it, then use the trigger
+to operate it. Both controllers work independently.
 
 ## Requirements
 
@@ -86,8 +85,9 @@ The plugin does not install or activate VR rendering by itself.
 - **Ctrl+F10** (`Controls.LatePoseToggleKey` by default): toggle the before-render
   pose update in gameplay.
   It requires `Tracking.SmoothingSeconds = 0` and is enabled by default.
-- **F9** (`Controls.GazeAimKey` by default): toggle gaze aiming and cab highlighting on or
-  off during gameplay. When off, SimRail's normal mouse selection is restored.
+- **Left/right controller:** reach to within 8 cm of a cab control to highlight
+  it. Press the trigger for buttons; hold the trigger and move your hand for
+  levers and other drag-style controls. Release the trigger to let go.
 - **Right mouse drag:** rotate the game camera. Mouse sensitivity is configured
   in SimRail, not in this plugin.
 - **W/A/S/D:** use SimRail's seated cab-lean controls. The plugin applies the
@@ -98,9 +98,9 @@ The plugin does not install or activate VR rendering by itself.
 
 The measurement hotkey records frame-time and motion statistics, the number
 of frames with W/A/S/D pressed, eye texture dimensions and scales, active
-screen-space canvas names, mouse position, the currently hovered cab object,
-and highlight and aim information when available. It does not record
-individual headset poses. Review `BepInEx\LogOutput.log` before sharing it.
+screen-space canvas names, mouse position, and the current controller targets.
+It does not record individual headset poses. Review `BepInEx\LogOutput.log`
+before sharing it.
 
 ## Configuration
 
@@ -115,12 +115,7 @@ the game to apply changes reliably.
 | `Tracking` | `LeanScale` | `0.15` | `0` to `1` | Scale SimRail's seated lean offset for VR. Zero disables virtual leaning; one uses the full native offset. |
 | `Menu` | `PanelDistanceMeters` | `10` | `1` to `10` meters | Distance to the world-space main-menu panels. |
 | `Menu` | `BlackBackground` | `true` | `true` or `false` | Use a black background behind the main menu when the game's cubemap shader supports it. |
-| `Interaction` | `CabHighlightEnabled` | `true` | `true` or `false` | Experimentally highlight the control selected by the game's mouse raycast. |
-| `Interaction` | `HeadAimEnabled` | `true` | `true` or `false` | Whether gaze aiming starts enabled; `Controls.GazeAimKey` toggles it for the current session. |
-| `Interaction` | `AimAssistRadiusMeters` | `0.035` | `0` to `0.1` meters | Maximum distance from the gaze ray to a nearby control; zero disables assistance. Requires head aim. |
-| `Interaction` | `GazeHorizontalOffsetPercent` | `0` | `-10` to `10` percent of viewport width | Horizontal offset from view center. Negative values aim left; positive values aim right. |
-| `Interaction` | `GazeVerticalOffsetPercent` | `0` | `-10` to `10` percent of viewport height | Vertical offset from view center. Negative values aim lower; positive values aim higher. |
-| `Controls` | `GazeAimKey` | `F9` | Keyboard key or `None` | Key to toggle gaze aiming; use without Shift or Ctrl. |
+| `Interaction` | `CabHighlightEnabled` | `true` | `true` or `false` | Highlight controls within reach of either VR controller. |
 | `Controls` | `RecenterKey` | `F10` | Keyboard key or `None` | Key to recenter the headset; use without Ctrl. |
 | `Controls` | `LatePoseToggleKey` | `F10` | Keyboard key or `None` | Hold Ctrl and press this key to toggle late pose update. |
 | `Controls` | `MeasurementKey` | `F9` | Keyboard key or `None` | Hold Shift and press this key to start or stop the shake measurement. |
@@ -135,7 +130,7 @@ resolution was set to `Medium` (2112 x 2304 pixels per eye) in Virtual Desktop o
 
 ## Build and modify
 
-The plugin source is `Source\SimRailVrHeadTracking.cs`; the project is
+The plugin source is in `Source`, and the project is
 `Source\SimRailVrHeadTracking.csproj`. Both the plugin and its diagnostic
 functionality are compiled into one DLL.
 
@@ -171,12 +166,10 @@ the installed game's generated interop DLLs rather than shipping them.
 
 - Gameplay HUD and pause/settings overlays are not visible in the headset.
   Use the desktop view for them.
-- Cab highlighting depends on SimRail's own mouse selection and existing
-  outline components. Not every control has been tested. Aim assistance is
-  experimental and may behave differently for closely spaced controls. A small
-  hold zone helps keep a highlighted control selected during small head movements.
-  Nearby-control snapping covers physics-driven controls and tooltip controls
-  with outlines.
+- Controller interaction depends on the XR runtime exposing both controller
+  poses and trigger inputs to Unity. The markers and grab movement are
+  experimental; not every cab control has been tested. Highlighting depends
+  on SimRail's existing outline components.
 - Some cockpit judder remains. Low frame rates were observed during testing,
   but the precise cause is not confirmed.
 - An intermittent Il2CppInterop access violation was observed and remains
