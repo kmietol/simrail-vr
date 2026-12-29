@@ -1,5 +1,7 @@
 # SimRail VR Head Tracking
 
+**Controller branch plugin version: 0.13.1**
+
 An experimental, single-DLL BepInEx plugin that adds six-degree-of-freedom
 head tracking to SimRail's stereoscopic VR view. In the tested setup, the
 Unity XR Oculus libraries provide that 3D view, while this plugin adds the
@@ -13,6 +15,10 @@ headset. Right-mouse drag uses SimRail's own camera controls; the plugin does
 not add a second mouse rotation. In gameplay, colored spheres mark the tracked
 controllers. Reach toward a cab control to highlight it, then use the trigger
 to operate it. Both controllers work independently.
+
+Feel free to use and modify this project's own code however you like :)
+The included Il2CppInterop runtime is separately licensed; see the
+[scenario-loading crash workaround](#scenario-loading-crash-workaround).
 
 ## Requirements
 
@@ -30,6 +36,8 @@ to operate it. Both controllers work independently.
 - To build the source: the .NET 6 SDK and the BepInEx core and interop
   assemblies from that game installation. Game assemblies are not included
   in this repository.
+- To rebuild the included scenario-loading crash workaround: the .NET 6 SDK
+  and the installed BepInEx core assemblies.
 
 Other game, BepInEx, and XR runtime versions have not been verified.
 The plugin has not been tested with other BepInEx plugins running simultaneously.
@@ -69,10 +77,26 @@ plugin adds head tracking to that view.
    executable.
 3. Run SimRail once normally, then close it. This first run creates BepInEx's
    files and folders, including the generated `BepInEx\interop` assemblies.
-4. Copy this repository's `BepInEx` folder into the game root, merging it with
-   the existing folder. This installs the plugin and its config. The Unity XR
-   Oculus files are not included; install them as described above.
-5. Start Virtual Desktop and launch SimRail from it. SteamVR may also work,
+4. The included patched runtime is **only for BepInEx `6.0.0-be.793` and the
+   specific tested SimRail build**. Before copying it, check the installed
+   files in PowerShell, changing `$GameDir` if necessary:
+
+   ```powershell
+   $GameDir = 'C:\Program Files (x86)\Steam\steamapps\common\SimRail'
+   $runtime = Join-Path $GameDir 'BepInEx\core\Il2CppInterop.Runtime.dll'
+   $game = Join-Path $GameDir 'GameAssembly.dll'
+   if ((Get-FileHash -LiteralPath $runtime -Algorithm SHA256).Hash -ne '65AB051A681C2C1E52DF7596FF738BE401AAE72CFF882FF18241CF54A3EA38A4') { throw 'Unsupported BepInEx runtime; do not install the patched DLL.' }
+   if ((Get-FileHash -LiteralPath $game -Algorithm SHA256).Hash -ne 'B9F477B6D3395CDAAD6E0B1573A1434D599DB65652C85E6967DBFE62C066F870') { throw 'Unsupported SimRail build; do not install the patched DLL.' }
+   ```
+
+5. Back up the game's `BepInEx\core\Il2CppInterop.Runtime.dll` as
+   `Il2CppInterop.Runtime.dll.simrail-original.bak` in the same folder; do not
+   overwrite an existing backup. Copy this repository's `BepInEx` folder into
+   the game root, merging the folders and replacing the original runtime DLL.
+   This also installs the plugin and its config. The Unity XR Oculus files are
+   not included; install them as described above. For details and how to undo
+   the runtime change, see [scenario-loading crash workaround](#scenario-loading-crash-workaround).
+6. Start Virtual Desktop and launch SimRail from it. SteamVR may also work,
    but it lagged in the tested setup. BepInEx logs plugin loading to
    `BepInEx\LogOutput.log`.
 
@@ -83,7 +107,7 @@ The plugin does not install or activate VR rendering by itself.
 - **F10** (`Controls.RecenterKey` by default): recenter the headset pose. Look forward in
   a comfortable position before pressing it.
 - **Ctrl+F10** (`Controls.LatePoseToggleKey` by default): toggle the before-render
-  pose update in gameplay.
+  pose update in the main menu and gameplay.
   It requires `Tracking.SmoothingSeconds = 0` and is enabled by default.
 - **Left/right controller:** reach to within 8 cm of a cab control to highlight
   it. Press the trigger for buttons; hold the trigger and move your hand for
@@ -111,7 +135,7 @@ the game to apply changes reliably.
 | Section | Setting | Default | Effective range | Description |
 | --- | --- | --- | --- | --- |
 | `Tracking` | `SmoothingSeconds` | `0` | `0` to `0.1` seconds | Pose filter time. Zero uses the raw pose; larger values reduce responsiveness and can increase perceived lag. |
-| `Tracking` | `LatePoseUpdate` | `true` | `true` or `false` | Refresh the gameplay pose just before rendering; requires zero smoothing. Ctrl+`Controls.LatePoseToggleKey` toggles it for the current session. |
+| `Tracking` | `LatePoseUpdate` | `true` | `true` or `false` | Refresh the menu and gameplay pose just before rendering; requires zero smoothing. Ctrl+`Controls.LatePoseToggleKey` toggles it for the current session. |
 | `Tracking` | `LeanScale` | `0.15` | `0` to `1` | Scale SimRail's seated lean offset for VR. Zero disables virtual leaning; one uses the full native offset. |
 | `Menu` | `PanelDistanceMeters` | `10` | `1` to `10` meters | Distance to the world-space main-menu panels. |
 | `Menu` | `BlackBackground` | `true` | `true` or `false` | Use a black background behind the main menu when the game's cubemap shader supports it. |
@@ -155,12 +179,69 @@ not part of the repository. The build output is
 source, rebuild and copy that DLL to the game's `BepInEx\plugins` directory.
 Update the included `BepInEx\plugins\SimRailVrHeadTracking.dll` too when
 distributing a new version. Restart SimRail after installing the DLL.
+When changing the plugin version, update the `BepInPlugin` attribute, the
+configuration template header, and the controller branch version above.
 
 `LateUpdate` reads and applies the headset pose. When enabled, the experimental
-before-render callback resamples the unsmoothed gameplay pose. Main-menu canvas and pointer
-handling is in the same source file. Configuration is bound in `Load()`;
+before-render callback resamples the unsmoothed menu and gameplay pose, and
+repositions the menu pointer. Main-menu canvas and pointer handling is in the
+same source file. Configuration is bound in `Load()`;
 the measurement logging helpers are near the end of the file. The project references
 the installed game's generated interop DLLs rather than shipping them.
+
+## Scenario-loading crash workaround
+
+On the tested setup, some scenarios crashed in Il2CppInterop's
+`Class_GetFieldDefaultValue_Hook`: its signature scan selected an unrelated
+game function. The workaround changes that hook to use Il2CppInterop's
+existing cross-reference traversal instead. This changes the shared BepInEx
+runtime, not the VR plugin, and may affect other plugins. A scenario that
+previously crashed loaded successfully with the workaround.
+
+The patched DLL is included in `BepInEx\core` and is only for BepInEx
+`6.0.0-be.793` and the specific tested SimRail build identified by the
+installation checks above. Restore the original runtime before updating SimRail
+or BepInEx.
+
+The included runtime is a modified version of
+[Il2CppInterop at commit `dbda1cb`](https://github.com/BepInEx/Il2CppInterop/tree/dbda1cb353b0f4253345dc45136d170b9e50a5a0),
+licensed under the [GNU LGPL v3](./BepInEx/core/Il2CppInterop.LICENSE.txt).
+Its modification and build project are in [Tools\InteropFix](./Tools/InteropFix).
+The tool checks both input files by SHA-256 and verifies that the traversal
+finds the expected function; it rejects unverified versions.
+
+To rebuild and apply the workaround instead of using the included DLL, close
+SimRail and run the following from the repository root in PowerShell. Change
+`$GameDir` if needed. This requires the installed game's BepInEx core
+assemblies and the .NET 6 SDK.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$GameDir = 'C:\Program Files (x86)\Steam\steamapps\common\SimRail'
+if (Get-Process -Name SimRail -ErrorAction SilentlyContinue) { throw 'Close SimRail first.' }
+$core = Join-Path $GameDir 'BepInEx\core'
+$runtime = Join-Path $core 'Il2CppInterop.Runtime.dll'
+$backup = Join-Path $core 'Il2CppInterop.Runtime.dll.simrail-original.bak'
+$patched = Join-Path $env:TEMP 'SimRail-Il2CppInterop.Runtime.patched.dll'
+if (Test-Path -LiteralPath $patched) { throw 'The patch output already exists; choose a different path.' }
+dotnet build .\Tools\InteropFix\InteropFix.csproj -c Release "-p:GameDir=$GameDir"
+if ($LASTEXITCODE -ne 0) { throw 'InteropFix build failed.' }
+if (-not (Test-Path -LiteralPath $backup)) { Copy-Item -LiteralPath $runtime -Destination $backup }
+dotnet .\Tools\InteropFix\bin\Release\net6.0\InteropFix.dll $backup (Join-Path $GameDir 'GameAssembly.dll') $patched
+if ($LASTEXITCODE -ne 0) { throw 'InteropFix failed; the installed runtime was not changed.' }
+Copy-Item -LiteralPath $patched -Destination $runtime -Force
+```
+
+An existing backup is never overwritten; the tool checks its hash before use.
+To undo the workaround, close SimRail and copy the backup over
+`BepInEx\core\Il2CppInterop.Runtime.dll`:
+
+```powershell
+Copy-Item -LiteralPath $backup -Destination $runtime -Force
+```
+
+If running this in a new PowerShell session, set `$GameDir`, `$core`, `$backup`,
+and `$runtime` as shown above first. Keep the backup until it is no longer needed.
 
 ## Known limitations
 
@@ -172,6 +253,6 @@ the installed game's generated interop DLLs rather than shipping them.
   on SimRail's existing outline components.
 - Some cockpit judder remains. Low frame rates were observed during testing,
   but the precise cause is not confirmed.
-- An intermittent Il2CppInterop access violation was observed and remains
-  unresolved. Stop using the plugin if the view is uncomfortable or moves
-  unexpectedly.
+- The Il2CppInterop workaround has been tested with one game and runtime build;
+  other versions may still crash. Stop using the plugin if the view is
+  uncomfortable or moves unexpectedly.
