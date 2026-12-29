@@ -2,6 +2,8 @@
 /Plugins/
 /Source/bin/
 /Source/obj/
+/Tools/InteropFix/bin/
+/Tools/InteropFix/obj/
 .vs/
 *.user
 com.unity.xr.oculus-4.0.0.tgz
