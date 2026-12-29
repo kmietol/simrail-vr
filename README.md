@@ -1,5 +1,7 @@
 # SimRail VR Head Tracking
 
+[![Latest plugin version](https://img.shields.io/github/v/tag/kmietol/simrail-vr?label=plugin%20version)](https://github.com/kmietol/simrail-vr/tags)
+
 An experimental, single-DLL BepInEx plugin that adds six-degree-of-freedom
 head tracking to SimRail's stereoscopic VR view. In the tested setup, the
 Unity XR Oculus libraries provide that 3D view, while this plugin adds the
@@ -14,6 +16,8 @@ not add a second mouse rotation. In gameplay, aim with your headset near the
 center of your view. Selected cab controls are highlighted;
 optional aim assistance steers selection toward nearby controls. Mouse movement
 does not affect gaze aim, but SimRail still handles mouse clicks and dragging.
+
+Feel free to use and modify this code however you like :)
 
 ## Requirements
 
@@ -84,7 +88,7 @@ The plugin does not install or activate VR rendering by itself.
 - **F10** (`Controls.RecenterKey` by default): recenter the headset pose. Look forward in
   a comfortable position before pressing it.
 - **Ctrl+F10** (`Controls.LatePoseToggleKey` by default): toggle the before-render
-  pose update in gameplay.
+  pose update in the main menu and gameplay.
   It requires `Tracking.SmoothingSeconds = 0` and is enabled by default.
 - **F9** (`Controls.GazeAimKey` by default): toggle gaze aiming and cab highlighting on or
   off during gameplay. When off, SimRail's normal mouse selection is restored.
@@ -111,7 +115,7 @@ the game to apply changes reliably.
 | Section | Setting | Default | Effective range | Description |
 | --- | --- | --- | --- | --- |
 | `Tracking` | `SmoothingSeconds` | `0` | `0` to `0.1` seconds | Pose filter time. Zero uses the raw pose; larger values reduce responsiveness and can increase perceived lag. |
-| `Tracking` | `LatePoseUpdate` | `true` | `true` or `false` | Refresh the gameplay pose just before rendering; requires zero smoothing. Ctrl+`Controls.LatePoseToggleKey` toggles it for the current session. |
+| `Tracking` | `LatePoseUpdate` | `true` | `true` or `false` | Refresh the menu and gameplay pose just before rendering; requires zero smoothing. Ctrl+`Controls.LatePoseToggleKey` toggles it for the current session. |
 | `Tracking` | `LeanScale` | `0.15` | `0` to `1` | Scale SimRail's seated lean offset for VR. Zero disables virtual leaning; one uses the full native offset. |
 | `Menu` | `PanelDistanceMeters` | `10` | `1` to `10` meters | Distance to the world-space main-menu panels. |
 | `Menu` | `BlackBackground` | `true` | `true` or `false` | Use a black background behind the main menu when the game's cubemap shader supports it. |
@@ -160,10 +164,22 @@ not part of the repository. The build output is
 source, rebuild and copy that DLL to the game's `BepInEx\plugins` directory.
 Update the included `BepInEx\plugins\SimRailVrHeadTracking.dll` too when
 distributing a new version. Restart SimRail after installing the DLL.
+When releasing a new version, update the `BepInPlugin` attribute and the
+configuration template header, rebuild the included DLL, and commit those
+changes. Tag that commit with the matching version and push the tag to GitHub,
+for example:
+
+```powershell
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+The version badge at the top of this README displays the latest GitHub tag.
 
 `LateUpdate` reads and applies the headset pose. When enabled, the experimental
-before-render callback resamples the unsmoothed gameplay pose. Main-menu canvas and pointer
-handling is in the same source file. Configuration is bound in `Load()`;
+before-render callback resamples the unsmoothed menu and gameplay pose, and
+repositions the menu pointer. Main-menu canvas and pointer handling is in the
+same source file. Configuration is bound in `Load()`;
 the measurement logging helpers are near the end of the file. The project references
 the installed game's generated interop DLLs rather than shipping them.
 

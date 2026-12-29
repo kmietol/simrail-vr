@@ -15,7 +15,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.XR;
 
-[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.12.3")]
+[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.12.4")]
 public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
 {
     internal static ManualLogSource Logger = null!;
@@ -41,7 +41,7 @@ public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
         SmoothingSeconds = Config.Bind("Tracking", "SmoothingSeconds", 0f,
             "Pose smoothing time in seconds, from 0 to 0.1. Zero uses the raw headset pose.");
         LatePoseUpdate = Config.Bind("Tracking", "LatePoseUpdate", true,
-            "Refresh the gameplay camera pose just before rendering. Requires zero smoothing. Ctrl+LatePoseToggleKey toggles it for the session.");
+            "Refresh the menu and gameplay camera pose just before rendering. Requires zero smoothing. Ctrl+LatePoseToggleKey toggles it for the session.");
         LeanScale = Config.Bind("Tracking", "LeanScale", 0.15f,
             "Scale of SimRail's seated cab lean, from 0 to 1. Zero disables virtual leaning.");
         MenuPanelDistance = Config.Bind("Menu", "PanelDistanceMeters", 10f,
@@ -537,13 +537,13 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             Recenter(position, rotation);
             SimRailVrHeadTrackingPlugin.Logger.LogInfo($"Tracking {(menuMode ? "menu" : "gameplay")} camera '{camera.name}'.");
         }
-        if (_latePoseActive && !menuMode)
+        if (_latePoseActive)
         {
             _framesWithoutLatePose++;
             if (_framesWithoutLatePose >= 120 && !_missingLatePoseLogged)
             {
                 _missingLatePoseLogged = true;
-                SimRailVrHeadTrackingPlugin.Logger.LogWarning("No valid before-render pose received for 120 gameplay frames; using the normal pose while retrying.");
+                SimRailVrHeadTrackingPlugin.Logger.LogWarning("No valid before-render pose received for 120 frames; using the normal pose while retrying.");
             }
         }
 
@@ -580,9 +580,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         if (Application.isFocused && keyboard != null &&
             WasPressed(keyboard, SimRailVrHeadTrackingPlugin.LatePoseToggleKey.Value) && ctrlPressed)
         {
-            if (menuMode)
-                SimRailVrHeadTrackingPlugin.Logger.LogWarning("Late pose update can only be toggled in gameplay.");
-            else if (!_latePoseActive && SimRailVrHeadTrackingPlugin.SmoothingSeconds.Value > 0f)
+            if (!_latePoseActive && SimRailVrHeadTrackingPlugin.SmoothingSeconds.Value > 0f)
                 SimRailVrHeadTrackingPlugin.Logger.LogWarning("Late pose update requires SmoothingSeconds = 0.");
             else
             {
@@ -697,7 +695,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
 
     private void BeforeRender()
     {
-        if ((!_latePoseActive && !_measuring) || _menuMode || _invalidPoseLogged ||
+        if ((!_latePoseActive && !_measuring) || _invalidPoseLogged ||
             _camera == null || !_hasAppliedPose || _poseFrame != Time.frameCount ||
             Camera.main != _camera || !_camera.stereoEnabled || _camera.transform.parent != _parent)
             return;
@@ -737,7 +735,14 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
                 (transform.localPosition - _lastAppliedPosition).magnitude);
         }
         if (_latePoseActive && SimRailVrHeadTrackingPlugin.SmoothingSeconds.Value <= 0f)
+        {
             ApplyPose(transform, position, rotation);
+            var mouse = Mouse.current;
+            var pointer = _menuPointer;
+            if (_menuMode && Application.isFocused && mouse != null &&
+                pointer != null && _pointerCanvas != null && _pointerCanvas.isActiveAndEnabled)
+                PositionMenuPointer(_camera, _pointerCanvas, mouse, pointer);
+        }
     }
 
     private void FilterPose(Vector3 position, Quaternion rotation)
@@ -1122,6 +1127,11 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             var center = CreatePointerPart("Pointer center", 24f, Color.white);
             center.transform.SetParent(_menuPointer.transform, false);
         }
+        PositionMenuPointer(camera, activeCanvas, mouse, _menuPointer!);
+    }
+
+    private void PositionMenuPointer(Camera camera, Canvas activeCanvas, Mouse mouse, GameObject pointer)
+    {
         var canvasRect = activeCanvas.GetComponent<RectTransform>();
         if (canvasRect == null)
         {
@@ -1132,13 +1142,13 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         if (RectTransformUtility.ScreenPointToLocalPointInRectangle(
             canvasRect, mouse.position.ReadValue(), camera, out Vector2 point))
         {
-            _menuPointer.transform.localPosition = new Vector3(point.x, point.y, -1f);
-            _menuPointer.transform.SetAsLastSibling();
-            _menuPointer.SetActive(true);
+            pointer.transform.localPosition = new Vector3(point.x, point.y, -1f);
+            pointer.transform.SetAsLastSibling();
+            pointer.SetActive(true);
         }
         else
         {
-            _menuPointer.SetActive(false);
+            pointer.SetActive(false);
         }
     }
 
