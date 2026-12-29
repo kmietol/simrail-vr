@@ -21,8 +21,9 @@ does not affect gaze aim, but SimRail still handles mouse clicks and dragging.
   setup. This version was developed against Unity 2023.1.8f1 and tested with
   a Meta Quest 3, Virtual Desktop, VDXR, and the game's Oculus XR plugin.
 - BepInEx for 64-bit Unity IL2CPP installed in the game directory. The tested
-  build was `6.0.0-be.793` (commit `dbc82f05b8ea34833de5b6a723eb60dd8398e0b1`).
-  See the [BepInEx documentation](https://docs.bepinex.dev/) for installation.
+  build was `6.0.0-be.793`. Get the Windows x64 Unity IL2CPP build from the
+  [official BepInEx bleeding-edge builds](https://builds.bepinex.dev/projects/bepinex_be)
+  and select that version. [Direct download link](https://builds.bepinex.dev/projects/bepinex_be/793/BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.793%2Bdbc82f0.zip).
 - Unity XR Oculus 4.0.0 native libraries in the game's `SimRail_Data\Plugins`
   directory. See [Oculus XR libraries](#oculus-xr-libraries).
 - The game must have been started with BepInEx at least once so its
@@ -37,7 +38,9 @@ The plugin has not been tested with other BepInEx plugins running simultaneously
 ## Oculus XR libraries
 
 The tested setup used the Unity XR Oculus 4.0.0 package supplied with Unity
-2023.1.8f1:
+2023.1.8f1. Download that exact editor version from the
+[Unity 2023.1.8f1 release page](https://unity.com/releases/editor/whats-new/2023.1.8f1#installs),
+then use its Package Manager cache:
 
 ```text
 C:\Program Files\Unity 2023.1.8f1\Editor\Data\Resources\PackageManager\Editor\com.unity.xr.oculus-4.0.0.tgz
@@ -60,12 +63,18 @@ plugin adds head tracking to that view.
 
 ## Installation
 
-1. Exit SimRail.
-2. Copy the contents of this repository's `BepInEx` folder into the game's
-   `BepInEx` folder, preserving the `plugins` and `config` subfolders. The
-   included configuration contains the current settings; back up or keep an
-   existing configuration if you do not want it overwritten.
-3. Start the VR runtime and SimRail. BepInEx logs plugin loading to
+1. Close SimRail.
+2. Download the tested BepInEx `6.0.0-be.793` Windows x64 Unity IL2CPP build
+   from the [BepInEx-Unity.IL2CPP Windows x64 build](https://builds.bepinex.dev/projects/bepinex_be/793/BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.793%2Bdbc82f0.zip)
+   page. Extract its contents into the game's root folder, next to the game
+   executable.
+3. Run SimRail once normally, then close it. This first run creates BepInEx's
+   files and folders, including the generated `BepInEx\interop` assemblies.
+4. Copy this repository's `BepInEx` folder into the game root, merging it with
+   the existing folder. This installs the plugin and its config. The Unity XR
+   Oculus files are not included; install them as described above.
+5. Start Virtual Desktop and launch SimRail from it. SteamVR may also work,
+   but it lagged in the tested setup. BepInEx logs plugin loading to
    `BepInEx\LogOutput.log`.
 
 The plugin does not install or activate VR rendering by itself.
