@@ -72,24 +72,26 @@ The plugin does not install or activate VR rendering by itself.
 
 ## Controls
 
-- **F10:** recenter the headset pose. Look forward in a comfortable position
-  before pressing it.
-- **Ctrl+F10:** toggle the before-render pose update in gameplay.
+- **F10** (`Controls.RecenterKey` by default): recenter the headset pose. Look forward in
+  a comfortable position before pressing it.
+- **Ctrl+F10** (`Controls.LatePoseToggleKey` by default): toggle the before-render
+  pose update in gameplay.
   It requires `Tracking.SmoothingSeconds = 0` and is enabled by default.
-- **F9:** toggle gaze aiming and cab highlighting on or
+- **F9** (`Controls.GazeAimKey` by default): toggle gaze aiming and cab highlighting on or
   off during gameplay. When off, SimRail's normal mouse selection is restored.
 - **Right mouse drag:** rotate the game camera. Mouse sensitivity is configured
   in SimRail, not in this plugin.
 - **W/A/S/D:** use SimRail's seated cab-lean controls. The plugin applies the
   game's lean offset, scaled for VR, in addition to headset movement.
-- **Shift+F9:** start a 10-second shake measurement and log an active UI
-  snapshot. Press Shift+F9 again to stop it early. The game window must be focused.
+- **Shift+F9** (`Controls.MeasurementKey` by default): start a 10-second shake measurement
+  and log an active UI snapshot. Press it again to stop early. The game window
+  must be focused.
 
-Shift+F9 records frame-time and motion statistics, the number of frames with
-W/A/S/D pressed, eye texture dimensions and scales, active screen-space canvas names,
-mouse position, the currently hovered cab object, and highlight and aim
-information when available. It does not record individual headset poses. Review
-`BepInEx\LogOutput.log` before sharing it.
+The measurement hotkey records frame-time and motion statistics, the number
+of frames with W/A/S/D pressed, eye texture dimensions and scales, active
+screen-space canvas names, mouse position, the currently hovered cab object,
+and highlight and aim information when available. It does not record
+individual headset poses. Review `BepInEx\LogOutput.log` before sharing it.
 
 ## Configuration
 
@@ -100,14 +102,19 @@ the game to apply changes reliably.
 | Section | Setting | Default | Effective range | Description |
 | --- | --- | --- | --- | --- |
 | `Tracking` | `SmoothingSeconds` | `0` | `0` to `0.1` seconds | Pose filter time. Zero uses the raw pose; larger values reduce responsiveness and can increase perceived lag. |
-| `Tracking` | `LatePoseUpdate` | `true` | `true` or `false` | Refresh the gameplay pose just before rendering; requires zero smoothing. Ctrl+F10 toggles it for the current session. |
+| `Tracking` | `LatePoseUpdate` | `true` | `true` or `false` | Refresh the gameplay pose just before rendering; requires zero smoothing. Ctrl+`Controls.LatePoseToggleKey` toggles it for the current session. |
 | `Tracking` | `LeanScale` | `0.15` | `0` to `1` | Scale SimRail's seated lean offset for VR. Zero disables virtual leaning; one uses the full native offset. |
 | `Menu` | `PanelDistanceMeters` | `10` | `1` to `10` meters | Distance to the world-space main-menu panels. |
 | `Menu` | `BlackBackground` | `true` | `true` or `false` | Use a black background behind the main menu when the game's cubemap shader supports it. |
 | `Interaction` | `CabHighlightEnabled` | `true` | `true` or `false` | Experimentally highlight the control selected by the game's mouse raycast. |
-| `Interaction` | `HeadAimEnabled` | `true` | `true` or `false` | Whether gaze aiming starts enabled; F9 toggles it for the current session. |
+| `Interaction` | `HeadAimEnabled` | `true` | `true` or `false` | Whether gaze aiming starts enabled; `Controls.GazeAimKey` toggles it for the current session. |
 | `Interaction` | `AimAssistRadiusMeters` | `0.035` | `0` to `0.1` meters | Maximum distance from the gaze ray to a nearby control; zero disables assistance. Requires head aim. |
-| `Interaction` | `GazeVerticalOffsetPercent` | `-3` | `-10` to `10` | Vertical offset from view center, as a percentage of viewport height. Negative values aim lower. |
+| `Interaction` | `GazeHorizontalOffsetPercent` | `0` | `-10` to `10` percent of viewport width | Horizontal offset from view center. Negative values aim left; positive values aim right. |
+| `Interaction` | `GazeVerticalOffsetPercent` | `0` | `-10` to `10` percent of viewport height | Vertical offset from view center. Negative values aim lower; positive values aim higher. |
+| `Controls` | `GazeAimKey` | `F9` | Keyboard key or `None` | Key to toggle gaze aiming; use without Shift or Ctrl. |
+| `Controls` | `RecenterKey` | `F10` | Keyboard key or `None` | Key to recenter the headset; use without Ctrl. |
+| `Controls` | `LatePoseToggleKey` | `F10` | Keyboard key or `None` | Hold Ctrl and press this key to toggle late pose update. |
+| `Controls` | `MeasurementKey` | `F9` | Keyboard key or `None` | Hold Shift and press this key to start or stop the shake measurement. |
 
 Values outside these ranges are clamped. Existing configuration values are
 preserved when the plugin is updated.
@@ -148,7 +155,7 @@ distributing a new version. Restart SimRail after installing the DLL.
 `LateUpdate` reads and applies the headset pose. When enabled, the experimental
 before-render callback resamples the unsmoothed gameplay pose. Main-menu canvas and pointer
 handling is in the same source file. Configuration is bound in `Load()`;
-the Shift+F9 logging helpers are near the end of the file. The project references
+the measurement logging helpers are near the end of the file. The project references
 the installed game's generated interop DLLs rather than shipping them.
 
 ## Known limitations

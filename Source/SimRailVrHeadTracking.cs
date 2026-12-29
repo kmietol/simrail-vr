@@ -15,7 +15,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.XR;
 
-[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.12.1")]
+[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.12.3")]
 public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
 {
     internal static ManualLogSource Logger = null!;
@@ -27,7 +27,12 @@ public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
     internal static ConfigEntry<bool> CabHighlightEnabled = null!;
     internal static ConfigEntry<bool> HeadAimEnabled = null!;
     internal static ConfigEntry<float> AimAssistRadius = null!;
+    internal static ConfigEntry<float> GazeHorizontalOffsetPercent = null!;
     internal static ConfigEntry<float> GazeVerticalOffsetPercent = null!;
+    internal static ConfigEntry<Key> GazeAimKey = null!;
+    internal static ConfigEntry<Key> RecenterKey = null!;
+    internal static ConfigEntry<Key> LatePoseToggleKey = null!;
+    internal static ConfigEntry<Key> MeasurementKey = null!;
     internal static bool HeadAimActive;
 
     public override void Load()
@@ -36,7 +41,7 @@ public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
         SmoothingSeconds = Config.Bind("Tracking", "SmoothingSeconds", 0f,
             "Pose smoothing time in seconds, from 0 to 0.1. Zero uses the raw headset pose.");
         LatePoseUpdate = Config.Bind("Tracking", "LatePoseUpdate", true,
-            "Refresh the gameplay camera pose just before rendering. Requires zero smoothing. Ctrl+F10 toggles it for the session.");
+            "Refresh the gameplay camera pose just before rendering. Requires zero smoothing. Ctrl+LatePoseToggleKey toggles it for the session.");
         LeanScale = Config.Bind("Tracking", "LeanScale", 0.15f,
             "Scale of SimRail's seated cab lean, from 0 to 1. Zero disables virtual leaning.");
         MenuPanelDistance = Config.Bind("Menu", "PanelDistanceMeters", 10f,
@@ -46,14 +51,25 @@ public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
         CabHighlightEnabled = Config.Bind("Interaction", "CabHighlightEnabled", true,
             "Highlight the cab control selected by SimRail's mouse raycast.");
         HeadAimEnabled = Config.Bind("Interaction", "HeadAimEnabled", true,
-            "Enable headset aiming when the plugin starts. F9 toggles it during gameplay.");
+            "Enable headset aiming when the plugin starts. Controls.GazeAimKey toggles it during gameplay.");
         AimAssistRadius = Config.Bind("Interaction", "AimAssistRadiusMeters", 0.035f,
             "Maximum distance in meters from the gaze ray to a nearby cab control. Zero disables aim assist.");
-        GazeVerticalOffsetPercent = Config.Bind("Interaction", "GazeVerticalOffsetPercent", -3f,
+        GazeHorizontalOffsetPercent = Config.Bind("Interaction", "GazeHorizontalOffsetPercent", 0f,
+            "Horizontal gaze offset as a percentage of the viewport width, from -10 to 10. Negative values aim left.");
+        GazeVerticalOffsetPercent = Config.Bind("Interaction", "GazeVerticalOffsetPercent", 0f,
             "Vertical gaze offset as a percentage of the viewport height, from -10 to 10. Negative values aim lower.");
+        GazeAimKey = Config.Bind("Controls", "GazeAimKey", Key.F9,
+            "Key to toggle gaze aiming. Use without Shift or Ctrl.");
+        RecenterKey = Config.Bind("Controls", "RecenterKey", Key.F10,
+            "Key to recenter the headset. Use without Ctrl.");
+        LatePoseToggleKey = Config.Bind("Controls", "LatePoseToggleKey", Key.F10,
+            "Key to toggle late pose update. Hold Ctrl.");
+        MeasurementKey = Config.Bind("Controls", "MeasurementKey", Key.F9,
+            "Key to start or stop the shake measurement. Hold Shift.");
         HeadAimActive = HeadAimEnabled.Value;
         AddComponent<SimRailVrHeadTrackingBehaviour>();
-        Log.LogInfo("Six-degree gameplay tracking loaded. F9 toggles gaze aim, F10 recenters the headset, and right mouse rotates the view.");
+        Log.LogInfo(
+            $"Six-degree gameplay tracking loaded. {GazeAimKey.Value} toggles gaze aim, {RecenterKey.Value} recenters the headset, Ctrl+{LatePoseToggleKey.Value} toggles late pose, and Shift+{MeasurementKey.Value} measures motion.");
     }
 }
 
@@ -256,12 +272,13 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             return;
         }
         _invalidAimViewportLogged = false;
-        var offset = SimRailVrHeadTrackingPlugin.GazeVerticalOffsetPercent.Value;
-        if (float.IsNaN(offset))
+        var horizontalOffset = SimRailVrHeadTrackingPlugin.GazeHorizontalOffsetPercent.Value;
+        var verticalOffset = SimRailVrHeadTrackingPlugin.GazeVerticalOffsetPercent.Value;
+        if (float.IsNaN(horizontalOffset) || float.IsNaN(verticalOffset))
         {
             if (!_invalidGazeOffsetLogged)
             {
-                SimRailVrHeadTrackingPlugin.Logger.LogWarning("Gaze vertical offset is NaN; using the game's raycast.");
+                SimRailVrHeadTrackingPlugin.Logger.LogWarning("Gaze viewport offset is NaN; using the game's raycast.");
                 _invalidGazeOffsetLogged = true;
             }
             RestoreRaycasterCamera();
@@ -270,8 +287,9 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         _invalidGazeOffsetLogged = false;
         var physicalRay = _aimCamera.ScreenPointToRay(new Vector3(mousePosition.x, mousePosition.y, 0f));
         var center = viewport.center;
-        var gazeY = center.y + viewport.height * Mathf.Clamp(offset, -10f, 10f) / 100f;
-        var gazeRay = _aimCamera.ScreenPointToRay(new Vector3(center.x, gazeY, 0f));
+        var gazeX = center.x + viewport.width * Mathf.Clamp(horizontalOffset, -10f, 10f) / 100f;
+        var gazeY = center.y + viewport.height * Mathf.Clamp(verticalOffset, -10f, 10f) / 100f;
+        var gazeRay = _aimCamera.ScreenPointToRay(new Vector3(gazeX, gazeY, 0f));
         aimTransform.rotation = Quaternion.FromToRotation(physicalRay.direction, gazeRay.direction) * aimTransform.rotation;
         var directionReference = leftPressed && _parent != null ? _parent.rotation : headTransform.rotation;
         var headMoved = Quaternion.Angle(headTransform.rotation, _aimLastHeadRotation) > 0.2f ||
@@ -530,33 +548,37 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         }
 
         var keyboard = Keyboard.current;
-        if (Application.isFocused && keyboard != null && keyboard.f9Key.wasPressedThisFrame)
+        var shiftPressed = keyboard != null &&
+            (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
+        var ctrlPressed = keyboard != null &&
+            (keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed);
+        if (Application.isFocused && keyboard != null &&
+            WasPressed(keyboard, SimRailVrHeadTrackingPlugin.MeasurementKey.Value) && shiftPressed)
         {
-            if (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed)
-            {
-                if (_measuring)
-                    EndMeasurement("stopped by Shift+F9");
-                else
-                    StartMeasurement();
-            }
-            else if (!keyboard.leftCtrlKey.isPressed && !keyboard.rightCtrlKey.isPressed)
-            {
-                var mouse = Mouse.current;
-                if (!menuMode && mouse != null && !mouse.leftButton.isPressed && !mouse.rightButton.isPressed &&
-                    !InGameMenuBehaviour.IsAnyMenuOpened)
-                {
-                    SimRailVrHeadTrackingPlugin.HeadAimActive = !SimRailVrHeadTrackingPlugin.HeadAimActive;
-                    RestoreRaycasterCamera();
-                    ClearCabHighlight();
-                    SimRailVrHeadTrackingPlugin.Logger.LogInfo(
-                        $"Gaze aiming {(SimRailVrHeadTrackingPlugin.HeadAimActive ? "enabled" : "disabled")}.");
-                }
-                else
-                    SimRailVrHeadTrackingPlugin.Logger.LogWarning("Cannot toggle gaze aim in the current state.");
-            }
+            if (_measuring)
+                EndMeasurement("stopped by measurement hotkey");
+            else
+                StartMeasurement();
         }
-        if (Application.isFocused && keyboard != null && keyboard.f10Key.wasPressedThisFrame &&
-            (keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed))
+        else if (Application.isFocused && keyboard != null &&
+            WasPressed(keyboard, SimRailVrHeadTrackingPlugin.GazeAimKey.Value) &&
+            !shiftPressed && !ctrlPressed)
+        {
+            var mouse = Mouse.current;
+            if (!menuMode && mouse != null && !mouse.leftButton.isPressed && !mouse.rightButton.isPressed &&
+                !InGameMenuBehaviour.IsAnyMenuOpened)
+            {
+                SimRailVrHeadTrackingPlugin.HeadAimActive = !SimRailVrHeadTrackingPlugin.HeadAimActive;
+                RestoreRaycasterCamera();
+                ClearCabHighlight();
+                SimRailVrHeadTrackingPlugin.Logger.LogInfo(
+                    $"Gaze aiming {(SimRailVrHeadTrackingPlugin.HeadAimActive ? "enabled" : "disabled")}.");
+            }
+            else
+                SimRailVrHeadTrackingPlugin.Logger.LogWarning("Cannot toggle gaze aim in the current state.");
+        }
+        if (Application.isFocused && keyboard != null &&
+            WasPressed(keyboard, SimRailVrHeadTrackingPlugin.LatePoseToggleKey.Value) && ctrlPressed)
         {
             if (menuMode)
                 SimRailVrHeadTrackingPlugin.Logger.LogWarning("Late pose update can only be toggled in gameplay.");
@@ -574,7 +596,8 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             }
             FilterPose(position, rotation);
         }
-        else if (Application.isFocused && keyboard != null && keyboard.f10Key.wasPressedThisFrame)
+        else if (Application.isFocused && keyboard != null &&
+            WasPressed(keyboard, SimRailVrHeadTrackingPlugin.RecenterKey.Value) && !ctrlPressed)
         {
             Recenter(position, rotation);
             SimRailVrHeadTrackingPlugin.Logger.LogInfo("Head tracking recentered.");
@@ -849,7 +872,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         {
             _nextHighlightWarning = Time.unscaledTime + 5f;
             SimRailVrHeadTrackingPlugin.Logger.LogWarning(
-                $"No active outline found for selected cab object '{target.name}'; press Shift+F9 for selection details.");
+                $"No active outline found for selected cab object '{target.name}'; press Shift+{SimRailVrHeadTrackingPlugin.MeasurementKey.Value} for selection details.");
         }
     }
 
@@ -1317,6 +1340,11 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             return false;
         return position.sqrMagnitude > 0.00000001f ||
             Mathf.Abs(rotation.x) + Mathf.Abs(rotation.y) + Mathf.Abs(rotation.z) > 0.00001f;
+    }
+
+    private static bool WasPressed(Keyboard keyboard, Key key)
+    {
+        return key != Key.None && keyboard[key].wasPressedThisFrame;
     }
 
     private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
