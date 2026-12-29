@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Assets.GameMenu.BehaviourScripts;
+using Assets.HUD.Scripts;
 using Assets.InternalAssets.Prefabs.Core;
 using Assets.Scripts.Cabin.InputSystemControllers;
 using Assets.Scripts.Controllers;
@@ -15,7 +16,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.XR;
 
-[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.12.5")]
+[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.12.6")]
 public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
 {
     internal static ManualLogSource Logger = null!;
@@ -1186,7 +1187,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             _missingHudVisibilityLogged = false;
         if (!Application.isFocused || mouse == null || mouse.rightButton.isPressed ||
             !Cursor.visible || Cursor.lockState == CursorLockMode.Locked ||
-            mainHud == null || !mainHud.HudVisible)
+            mainHud == null || !AreHudPointersVisible(mainHud))
         {
             DestroyMenuPointer();
             return;
@@ -1208,6 +1209,20 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         snapshot.AppliedCullingMask = snapshot.OriginalCullingMask | (1 << snapshot.Canvas.gameObject.layer);
         if (current != snapshot.AppliedCullingMask)
             snapshot.Camera.cullingMask = snapshot.AppliedCullingMask;
+    }
+
+    private static bool AreHudPointersVisible(MainHUD mainHud)
+    {
+        if (mainHud.HudVisible || ScenarioMessageBox.IsDisplayed)
+            return true;
+        var tooltip = UniversalTooltip.instance;
+        if (tooltip != null && tooltip.tooltip != null && tooltip.tooltip.activeInHierarchy)
+            return true;
+        var dropdown = mainHud.m_DropdownMessageBox;
+        var button = dropdown == null ? null : dropdown.ConfirmationButton;
+        var graphic = button == null ? null : button.targetGraphic;
+        return button != null && button.isActiveAndEnabled && button.IsInteractable() &&
+            graphic != null && graphic.canvasRenderer.GetInheritedAlpha() > 0.001f;
     }
 
     private void RestoreGameplayHud()
@@ -1421,6 +1436,10 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         _menuPointer = CreatePointerPart("SimRail VR HUD pointer", 20f, Color.black);
         _menuPointer.GetComponent<Image>().sprite = _hudPointerSprite;
         _menuPointer.transform.SetParent(activeCanvas.transform, false);
+        var pointerCanvas = _menuPointer.AddComponent<Canvas>();
+        pointerCanvas.overrideSorting = true;
+        pointerCanvas.sortingLayerID = activeCanvas.sortingLayerID;
+        pointerCanvas.sortingOrder = short.MaxValue;
         var center = CreatePointerPart("Pointer center", 12f, Color.white);
         center.GetComponent<Image>().sprite = _hudPointerSprite;
         center.transform.SetParent(_menuPointer.transform, false);

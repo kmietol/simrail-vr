@@ -118,7 +118,7 @@ The plugin does not install or activate VR rendering by itself.
 - **Right mouse drag:** rotate the game camera. Mouse sensitivity is configured
   in SimRail, not in this plugin.
 - **Mouse:** interact with gameplay HUD dialogs when the game shows the cursor.
-- **G:** toggle SimRail's HUD; the VR HUD pointer hides with it.
+- **G:** toggle SimRail's HUD; the VR pointer remains available for visible dialogs.
 - **W/A/S/D:** use SimRail's seated cab-lean controls. The plugin applies the
   game's lean offset, scaled for VR, in addition to headset movement.
 - **Shift+F9** (`Controls.MeasurementKey` by default): start a 10-second shake measurement
