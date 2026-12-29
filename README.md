@@ -16,6 +16,9 @@ not add a second mouse rotation. In gameplay, aim with your headset near the
 center of your view. Selected cab controls are highlighted;
 optional aim assistance steers selection toward nearby controls. Mouse movement
 does not affect gaze aim, but SimRail still handles mouse clicks and dragging.
+The gameplay HUD, including door choices and scenario dialogs, is displayed
+in front of the headset; use the mouse pointer to interact with it. Its
+clarity can vary with SimRail's display settings and UI assets.
 
 Feel free to use and modify this project's own code however you like :)
 The included Il2CppInterop runtime is separately licensed; see the
@@ -114,6 +117,8 @@ The plugin does not install or activate VR rendering by itself.
   off during gameplay. When off, SimRail's normal mouse selection is restored.
 - **Right mouse drag:** rotate the game camera. Mouse sensitivity is configured
   in SimRail, not in this plugin.
+- **Mouse:** interact with gameplay HUD dialogs when the game shows the cursor.
+- **G:** toggle SimRail's HUD; the VR HUD pointer hides with it.
 - **W/A/S/D:** use SimRail's seated cab-lean controls. The plugin applies the
   game's lean offset, scaled for VR, in addition to headset movement.
 - **Shift+F9** (`Controls.MeasurementKey` by default): start a 10-second shake measurement
@@ -139,6 +144,8 @@ the game to apply changes reliably.
 | `Tracking` | `LeanScale` | `0.15` | `0` to `1` | Scale SimRail's seated lean offset for VR. Zero disables virtual leaning; one uses the full native offset. |
 | `Menu` | `PanelDistanceMeters` | `10` | `1` to `10` meters | Distance to the world-space main-menu panels. |
 | `Menu` | `BlackBackground` | `true` | `true` or `false` | Use a black background behind the main menu when the game's cubemap shader supports it. |
+| `GameplayHUD` | `Enabled` | `true` | `true` or `false` | Display the gameplay HUD and its dialogs in the headset. |
+| `GameplayHUD` | `PanelDistanceMeters` | `1.2` | `0.3` to `5` meters | Distance to the head-fixed gameplay HUD; also kept beyond the camera's near clipping plane. |
 | `Interaction` | `CabHighlightEnabled` | `true` | `true` or `false` | Experimentally highlight the control selected by the game's mouse raycast. |
 | `Interaction` | `HeadAimEnabled` | `true` | `true` or `false` | Whether gaze aiming starts enabled; `Controls.GazeAimKey` toggles it for the current session. |
 | `Interaction` | `AimAssistRadiusMeters` | `0.035` | `0` to `0.1` meters | Maximum distance from the gaze ray to a nearby control; zero disables assistance. Requires head aim. |
@@ -259,7 +266,7 @@ and `$runtime` as shown above first. Keep the backup until it is no longer neede
 
 ## Known limitations
 
-- Gameplay HUD and pause/settings overlays are not visible in the headset.
+- Pause/settings overlays are not visible in the headset.
   Use the desktop view for them.
 - Cab highlighting depends on SimRail's own mouse selection and existing
   outline components. Not every control has been tested. Aim assistance is
