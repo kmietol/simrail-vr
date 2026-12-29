@@ -24,6 +24,29 @@ Feel free to use and modify this project's own code however you like :)
 The included Il2CppInterop runtime is separately licensed; see the
 [scenario-loading crash workaround](#scenario-loading-crash-workaround).
 
+## Project status
+
+This plugin is a work in progress, created entirely using GitHub Copilot Fusion.
+It took around four days and cost about $10 (around 42 zł); testing took most
+of the time.
+
+There are currently two separate branches:
+
+- `main`: headset aiming and mouse interaction. This is comfortable in
+  restricted spaces and makes distant controls easier to reach.
+- `feature/quest-controller-aiming`: VR controller support.
+
+The branches may be merged in the future. The main menu is currently controlled
+only by mouse, and ETCS input does not work in VR yet.
+
+### TODO
+
+- Add movement using VR controller joysticks.
+- Add headset aiming and mouse interaction to the controller version, toggled
+  with F9, then merge the two branches to keep only one plugin with all features.
+- Add support for ETCS input in VR.
+- Add VR controller interaction to the main menu.
+
 ## Requirements
 
 - Windows, a 64-bit IL2CPP version of SimRail, and its existing VR rendering
@@ -266,6 +289,7 @@ and `$runtime` as shown above first. Keep the backup until it is no longer neede
 
 ## Known limitations
 
+- ETCS input does not work in VR.
 - Pause/settings overlays are not visible in the headset.
   Use the desktop view for them.
 - Cab highlighting depends on SimRail's own mouse selection and existing
