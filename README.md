@@ -1,6 +1,6 @@
 # SimRail VR Head Tracking
 
-**Unified interaction plugin version: 0.14.0**
+**Unified interaction plugin version: 0.14.2**
 
 An experimental, single-DLL BepInEx plugin that adds six-degree-of-freedom
 head tracking to SimRail's stereoscopic VR view. In the tested setup, the
@@ -119,7 +119,7 @@ The plugin does not install or activate VR rendering by itself.
 - **Ctrl+F10** (`Controls.LatePoseToggleKey` by default): toggle the before-render
   pose update in the main menu and gameplay.
   It requires `Tracking.SmoothingSeconds = 0` and is enabled by default.
-- **F9** (`Controls.InteractionModeKey` by default): cycle gameplay interaction
+- **F9** (`Controls.InteractionModeKey` by default) or **right controller A**: cycle gameplay interaction
   from controller reach to controller pointing to mouse, then back to reach.
   Reach mode is selected at startup. Release the mouse buttons before switching.
 - **Left/right controller:** reach to within 8 cm of a cab control to highlight
@@ -138,8 +138,9 @@ The plugin does not install or activate VR rendering by itself.
   to interact. The mouse remains available.
 - **Left joystick:** move while standing or lean while seated, using the game's
   W/A/S/D controls. **Right joystick:** smoothly turn left or right.
-  Hold the left grip to run, press the left joystick to jump, and use the
+  Hold the left grip to run, press either joystick to jump, and use the
   right grip to crouch.
+- **Left controller X:** use SimRail's E key to sit down or stand up.
 - **Mouse:** interact with gameplay HUD dialogs when the game shows the cursor.
 - **G:** toggle SimRail's HUD; VR pointers remain available for visible dialogs.
 - **Right mouse drag:** rotate the game camera. Mouse sensitivity is configured

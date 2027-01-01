@@ -19,7 +19,7 @@ using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.UI;
 using UnityEngine.XR;
 
-[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.14.0")]
+[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.14.2")]
 public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
 {
     internal static ManualLogSource Logger = null!;
@@ -109,6 +109,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         public bool MissingStickLogged;
         public bool MissingStickButtonLogged;
         public bool MissingGripButtonLogged;
+        public bool MissingPrimaryButtonLogged;
         public PhysicsInteractionInput_Base? HeldControl;
         public bool HeldIsContinuousButton;
         public Vector3 LocalPosition;
@@ -261,6 +262,8 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
     private float _controllerTurn;
     private bool _invalidPoseLogged;
     private bool _mouseCaptured;
+    private bool _modeButtonArmed;
+    private bool _missingModeButtonLogged;
     private bool _mouseModeCursorCaptured;
     private CursorLockMode _mouseModePreviousLock;
     private bool _mouseModePreviousVisible;
@@ -337,6 +340,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         var controller = MainCameraController.GetControllerInstance();
         if (camera == null || !camera.stereoEnabled)
         {
+            _modeButtonArmed = false;
             ReleaseCamera();
             ReleaseMouse();
             return;
@@ -346,6 +350,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         var rotation = InputTracking.GetLocalRotation(XRNode.CenterEye);
         if (!IsValidPose(position, rotation))
         {
+            _modeButtonArmed = false;
             if (!_invalidPoseLogged)
             {
                 SimRailVrHeadTrackingPlugin.Logger.LogWarning("XR center-eye pose unavailable; head tracking is paused.");
@@ -389,6 +394,8 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
         var ctrlPressed = keyboard != null &&
             (keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed);
+        var controllerModePressed = PollInteractionModeButton(
+            Application.isFocused && !menuMode && !InGameMenuBehaviour.IsAnyMenuOpened);
         if (Application.isFocused && keyboard != null &&
             WasPressed(keyboard, SimRailVrHeadTrackingPlugin.MeasurementKey.Value) && shiftPressed)
         {
@@ -397,9 +404,9 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             else
                 StartMeasurement();
         }
-        else if (Application.isFocused && keyboard != null && !menuMode &&
-            !shiftPressed && !ctrlPressed &&
-            WasPressed(keyboard, SimRailVrHeadTrackingPlugin.InteractionModeKey.Value))
+        if (Application.isFocused && !menuMode &&
+            (controllerModePressed || (keyboard != null && !shiftPressed && !ctrlPressed &&
+            WasPressed(keyboard, SimRailVrHeadTrackingPlugin.InteractionModeKey.Value))))
         {
             var mouse = Mouse.current;
             if (!InGameMenuBehaviour.IsAnyMenuOpened &&
@@ -647,6 +654,41 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         SimRailVrHeadTrackingPlugin.Logger.LogInfo($"Gameplay interaction mode: {_interactionMode}.");
     }
 
+    private bool PollInteractionModeButton(bool active)
+    {
+        if (!active)
+        {
+            _modeButtonArmed = false;
+            return false;
+        }
+
+        var device = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+        if (!device.isValid)
+        {
+            _modeButtonArmed = false;
+            return false;
+        }
+        if (!InputDevices.TryGetFeatureValue_bool(device.deviceId, "PrimaryButton", out bool pressed))
+        {
+            _modeButtonArmed = false;
+            if (!_missingModeButtonLogged)
+            {
+                SimRailVrHeadTrackingPlugin.Logger.LogWarning("XR primary button unavailable for the right controller; use the interaction mode key.");
+                _missingModeButtonLogged = true;
+            }
+            return false;
+        }
+        _missingModeButtonLogged = false;
+        if (!pressed)
+        {
+            _modeButtonArmed = true;
+            return false;
+        }
+        var wasArmed = _modeButtonArmed;
+        _modeButtonArmed = false;
+        return wasArmed;
+    }
+
     private void UpdateMouse()
     {
         var mouse = Mouse.current;
@@ -711,6 +753,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
     {
         if (_measuring)
             EndMeasurement("camera changed or tracking stopped");
+        _modeButtonArmed = false;
         ReleaseMouse();
         ClearCabHighlight();
         _outlineCache.Clear();
@@ -793,6 +836,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         SetControllerKey(state, Key.X, (mask & 16) != 0);
         SetControllerKey(state, Key.Space, (mask & 32) != 0);
         SetControllerKey(state, Key.LeftShift, (mask & 64) != 0);
+        SetControllerKey(state, Key.E, (mask & 128) != 0);
 
         // IL2CPP's generated KeyboardState truncates its fixed buffer; write the full native state event instead.
         const int headerSize = 24;
@@ -867,8 +911,6 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             SimRailVrHeadTrackingPlugin.Logger.LogWarning($"XR grip button unavailable for the {pointer.HandName} controller.");
             pointer.MissingGripButtonLogged = true;
         }
-        if (!movement)
-            return mask;
         if (InputDevices.TryGetFeatureValue_bool(device.deviceId, "Primary2DAxisClick", out bool pressed))
         {
             pointer.MissingStickButtonLogged = false;
@@ -878,6 +920,19 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         {
             SimRailVrHeadTrackingPlugin.Logger.LogWarning($"XR joystick press unavailable for the {pointer.HandName} controller.");
             pointer.MissingStickButtonLogged = true;
+        }
+        if (movement)
+        {
+            if (InputDevices.TryGetFeatureValue_bool(device.deviceId, "PrimaryButton", out bool primaryPressed))
+            {
+                pointer.MissingPrimaryButtonLogged = false;
+                if (primaryPressed) mask |= 128;
+            }
+            else if (!pointer.MissingPrimaryButtonLogged)
+            {
+                SimRailVrHeadTrackingPlugin.Logger.LogWarning("XR primary button unavailable for the left controller; use the E key.");
+                pointer.MissingPrimaryButtonLogged = true;
+            }
         }
         return mask;
     }
