@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Assets.GameMenu.BehaviourScripts;
 using Assets.HUD.Scripts;
 using Assets.InternalAssets.Prefabs.Core;
@@ -14,10 +15,11 @@ using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.UI;
 using UnityEngine.XR;
 
-[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.13.3")]
+[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.13.4")]
 public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
 {
     internal static ManualLogSource Logger = null!;
@@ -71,6 +73,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
 {
     private const float HandInteractionRadius = 0.08f;
     private const float HandMotionPixelsPerMeter = 1000f;
+    private const float TurnDegreesPerSecond = 45f;
 
     private sealed class ControllerPointerState
     {
@@ -91,6 +94,9 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         public bool MissingDeviceLogged;
         public bool MissingPoseLogged;
         public bool MissingTriggerLogged;
+        public bool MissingStickLogged;
+        public bool MissingStickButtonLogged;
+        public bool MissingGripButtonLogged;
         public PhysicsInteractionInput_Base? HeldControl;
         public bool HeldIsContinuousButton;
         public Vector3 LocalPosition;
@@ -182,6 +188,10 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
     private CursorLockMode _menuPreviousCursorLock;
     private bool _menuPreviousCursorVisible;
     private bool _missingMenuMouseLogged;
+    private bool _missingMenuControllerLogged;
+    private bool _hasMenuControllerPose;
+    private Vector3 _menuControllerPosition;
+    private Quaternion _menuControllerRotation;
     private HudCanvasSnapshot? _hudCanvas;
     private float _nextHudScan;
     private bool _unsupportedHudLogged;
@@ -207,6 +217,11 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
     private Vector3 _sampledPosition;
     private Quaternion _sampledRotation;
     private UnityEngine.Events.UnityAction? _beforeRenderCallback;
+    private Keyboard? _controllerKeyboard;
+    private Keyboard? _physicalKeyboard;
+    private Il2CppSystem.Action? _afterInputUpdate;
+    private int _controllerKeyMask = -1;
+    private float _controllerTurn;
     private bool _invalidPoseLogged;
     private bool _mouseCaptured;
     private CursorLockMode _previousCursorLock;
@@ -245,6 +260,8 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
 
     public void OnEnable()
     {
+        _afterInputUpdate = DelegateSupport.ConvertDelegate<Il2CppSystem.Action>(new Action(RestorePhysicalKeyboard));
+        InputSystem.add_onAfterUpdate(_afterInputUpdate);
         _latePoseActive = SimRailVrHeadTrackingPlugin.LatePoseUpdate.Value;
         if (_latePoseActive && SimRailVrHeadTrackingPlugin.SmoothingSeconds.Value > 0f)
         {
@@ -262,6 +279,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
     {
         if (_hudCanvas != null)
             EnsureHudCameraMask(_hudCanvas);
+        UpdateControllerMovement();
     }
 
     public void LateUpdate()
@@ -373,6 +391,9 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         else
         {
             UpdateMouse();
+            if (Application.isFocused && !InGameMenuBehaviour.IsAnyMenuOpened &&
+                controller != null && _controllerTurn != 0f)
+                controller.Rotate(_controllerTurn * TurnDegreesPerSecond * Time.unscaledDeltaTime, 0f);
             if (!SimRailVrHeadTrackingPlugin.GameplayHudEnabled.Value)
             {
                 if (_hudCanvas != null)
@@ -393,6 +414,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         {
             UpdateMenuBackground(camera);
             UpdateMenuPointer(camera);
+            UpdateControllerMenu(camera, _filteredPosition, _filteredRotation);
         }
         else
         {
@@ -447,6 +469,11 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
 
     public void OnDisable()
     {
+        if (_afterInputUpdate != null)
+        {
+            InputSystem.remove_onAfterUpdate(_afterInputUpdate);
+            _afterInputUpdate = null;
+        }
         if (_beforeRenderCallback != null)
         {
             Application.remove_onBeforeRender(_beforeRenderCallback);
@@ -578,6 +605,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         if (_measuring)
             EndMeasurement("camera changed or tracking stopped");
         ClearCabHighlight();
+        ReleaseControllerKeyboard();
         DestroyControllerMarker(_leftController);
         DestroyControllerMarker(_rightController);
         RestoreMenuBackground();
@@ -605,6 +633,156 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         _framesWithoutLatePose = 0;
         _missingLatePoseLogged = false;
         _hasFreeCursorState = false;
+        _hasMenuControllerPose = false;
+    }
+
+    private void UpdateControllerMovement()
+    {
+        if (!Application.isFocused || _camera == null || _menuMode || _invalidPoseLogged ||
+            InGameMenuBehaviour.IsAnyMenuOpened)
+        {
+            ReleaseControllerKeyboard();
+            return;
+        }
+
+        var mask = ControllerKeyMask(_leftController, true) | ControllerKeyMask(_rightController, false);
+        if (_controllerKeyboard == null && mask == 0)
+            return;
+        if (_controllerKeyboard == null)
+        {
+            _physicalKeyboard = Keyboard.current;
+            _controllerKeyboard = InputSystem.AddDevice<Keyboard>("SimRail VR controller keyboard");
+            RestorePhysicalKeyboard();
+            _controllerKeyMask = -1;
+        }
+        if (mask == _controllerKeyMask)
+            return;
+
+        QueueControllerKeyboardState(_controllerKeyboard, mask);
+        _controllerKeyMask = mask;
+    }
+
+    private static unsafe void QueueControllerKeyboardState(Keyboard keyboard, int mask)
+    {
+        var state = new byte[KeyboardState.kSizeInBytes];
+        SetControllerKey(state, Key.W, (mask & 1) != 0);
+        SetControllerKey(state, Key.S, (mask & 2) != 0);
+        SetControllerKey(state, Key.A, (mask & 4) != 0);
+        SetControllerKey(state, Key.D, (mask & 8) != 0);
+        SetControllerKey(state, Key.X, (mask & 16) != 0);
+        SetControllerKey(state, Key.Space, (mask & 32) != 0);
+        SetControllerKey(state, Key.LeftShift, (mask & 64) != 0);
+
+        // IL2CPP's generated KeyboardState truncates its fixed buffer; write the full native state event instead.
+        const int headerSize = 24;
+        var size = headerSize + state.Length;
+        if (size > ushort.MaxValue || keyboard.deviceId < 0 || keyboard.deviceId > ushort.MaxValue)
+            throw new InvalidOperationException("Controller keyboard event has an unsupported size or device ID.");
+        var memory = Marshal.AllocHGlobal(size);
+        try
+        {
+            Marshal.WriteInt32(memory, 0, StateEvent.Type);
+            Marshal.WriteInt16(memory, 4, unchecked((short)size));
+            Marshal.WriteInt16(memory, 6, unchecked((short)keyboard.deviceId));
+            Marshal.WriteInt64(memory, 8, BitConverter.DoubleToInt64Bits(InputState.currentTime));
+            Marshal.WriteInt32(memory, 16, 0);
+            Marshal.WriteInt32(memory, 20, KeyboardState.Format.m_Code);
+            Marshal.Copy(state, 0, IntPtr.Add(memory, headerSize), state.Length);
+            InputSystem.QueueEvent(new InputEventPtr((InputEvent*)memory.ToPointer()));
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(memory);
+        }
+    }
+
+    private static void SetControllerKey(byte[] state, Key key, bool pressed)
+    {
+        if (pressed)
+        {
+            var bit = (int)key;
+            state[bit / 8] |= (byte)(1 << (bit % 8));
+        }
+    }
+
+    private int ControllerKeyMask(ControllerPointerState pointer, bool movement)
+    {
+        var device = InputDevices.GetDeviceAtXRNode(pointer.Node);
+        if (!device.isValid)
+        {
+            if (!movement)
+                _controllerTurn = 0f;
+            return 0;
+        }
+        var mask = 0;
+        if (InputDevices.TryGetFeatureValue_Vector2f(device.deviceId, "Primary2DAxis", out Vector2 stick))
+        {
+            pointer.MissingStickLogged = false;
+            if (movement)
+            {
+                if (stick.y > 0.5f) mask |= 1;
+                if (stick.y < -0.5f) mask |= 2;
+                if (stick.x < -0.5f) mask |= 4;
+                if (stick.x > 0.5f) mask |= 8;
+            }
+            else
+                _controllerTurn = Finite(stick.x) && Mathf.Abs(stick.x) > 0.25f
+                    ? Mathf.Clamp(stick.x, -1f, 1f) : 0f;
+        }
+        else if (!pointer.MissingStickLogged)
+        {
+            SimRailVrHeadTrackingPlugin.Logger.LogWarning($"XR joystick unavailable for the {pointer.HandName} controller.");
+            pointer.MissingStickLogged = true;
+        }
+        if (!movement && pointer.MissingStickLogged)
+            _controllerTurn = 0f;
+        if (InputDevices.TryGetFeatureValue_bool(device.deviceId, "GripButton", out bool gripPressed))
+        {
+            pointer.MissingGripButtonLogged = false;
+            if (gripPressed) mask |= movement ? 64 : 16;
+        }
+        else if (!pointer.MissingGripButtonLogged)
+        {
+            SimRailVrHeadTrackingPlugin.Logger.LogWarning($"XR grip button unavailable for the {pointer.HandName} controller.");
+            pointer.MissingGripButtonLogged = true;
+        }
+        if (!movement)
+            return mask;
+        if (InputDevices.TryGetFeatureValue_bool(device.deviceId, "Primary2DAxisClick", out bool pressed))
+        {
+            pointer.MissingStickButtonLogged = false;
+            if (pressed) mask |= 32;
+        }
+        else if (!pointer.MissingStickButtonLogged)
+        {
+            SimRailVrHeadTrackingPlugin.Logger.LogWarning($"XR joystick press unavailable for the {pointer.HandName} controller.");
+            pointer.MissingStickButtonLogged = true;
+        }
+        return mask;
+    }
+
+    private void RestorePhysicalKeyboard()
+    {
+        if (_controllerKeyboard == null)
+            return;
+        var current = Keyboard.current;
+        if (current != null && current != _controllerKeyboard)
+            _physicalKeyboard = current;
+        else if (_physicalKeyboard != null && _physicalKeyboard.added)
+            _physicalKeyboard.MakeCurrent();
+    }
+
+    private void ReleaseControllerKeyboard()
+    {
+        _controllerTurn = 0f;
+        if (_controllerKeyboard == null)
+            return;
+        InputSystem.RemoveDevice(_controllerKeyboard);
+        _controllerKeyboard = null;
+        _controllerKeyMask = -1;
+        if (_physicalKeyboard != null && _physicalKeyboard.added)
+            _physicalKeyboard.MakeCurrent();
+        _physicalKeyboard = null;
     }
 
     private void UpdateControllerInteractions(Camera camera, Vector3 headPosition, Quaternion headRotation)
@@ -846,17 +1024,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             return false;
         }
 
-        if (pointer.HudEventSystem != eventSystem || pointer.HudEventData == null)
-        {
-            ResetControllerHud(pointer);
-            pointer.HudEventSystem = eventSystem;
-            pointer.HudEventData = new PointerEventData(eventSystem)
-            {
-                pointerId = pointer.Node == XRNode.LeftHand ? -101 : -102,
-                button = PointerEventData.InputButton.Left
-            };
-        }
-        var eventData = pointer.HudEventData!;
+        var eventData = EnsureControllerUiEventData(pointer, eventSystem);
         var rect = snapshot.Rect;
         var plane = new Plane(rect.forward, rect.position);
         var ray = new Ray(origin, direction);
@@ -872,7 +1040,8 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             eventData.position = position;
             if (rect.rect.Contains(new Vector2(localPoint.x, localPoint.y)))
             {
-                UpdateControllerHudMarker(pointer, snapshot, localPoint);
+                UpdateControllerUiMarker(pointer, snapshot.Canvas, rect, localPoint,
+                    Mathf.Max(1f, snapshot.OriginalSize.y / Mathf.Max(Screen.height, 1)), 2f);
                 _hudRaycastResults.Clear();
                 eventSystem.RaycastAll(eventData, _hudRaycastResults);
                 for (var i = 0; i < _hudRaycastResults.Count; i++)
@@ -899,6 +1068,28 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         else
             HideControllerHudMarker(pointer);
 
+        return ProcessControllerUiEvents(pointer, eventSystem, target, hit);
+    }
+
+    private static PointerEventData EnsureControllerUiEventData(ControllerPointerState pointer, EventSystem eventSystem)
+    {
+        if (pointer.HudEventSystem != eventSystem || pointer.HudEventData == null)
+        {
+            ResetControllerHud(pointer);
+            pointer.HudEventSystem = eventSystem;
+            pointer.HudEventData = new PointerEventData(eventSystem)
+            {
+                pointerId = pointer.Node == XRNode.LeftHand ? -101 : -102,
+                button = PointerEventData.InputButton.Left
+            };
+        }
+        return pointer.HudEventData!;
+    }
+
+    private static bool ProcessControllerUiEvents(
+        ControllerPointerState pointer, EventSystem eventSystem, GameObject? target, RaycastResult hit)
+    {
+        var eventData = pointer.HudEventData!;
         eventData.pointerCurrentRaycast = hit;
         eventSystem.currentInputModule.HandlePointerExitAndEnter(eventData, target);
         var wasCaptured = pointer.HudCaptured;
@@ -939,16 +1130,17 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         return wasCaptured || pointer.HudCaptured || target != null;
     }
 
-    private void UpdateControllerHudMarker(ControllerPointerState pointer, HudCanvasSnapshot snapshot, Vector3 localPoint)
+    private void UpdateControllerUiMarker(
+        ControllerPointerState pointer, Canvas canvas, RectTransform rect, Vector3 localPoint, float scale, float depth)
     {
-        if (pointer.HudMarker == null || pointer.HudMarker.transform.parent != snapshot.Rect)
+        if (pointer.HudMarker == null || pointer.HudMarker.transform.parent != rect)
         {
             DestroyControllerHudMarker(pointer);
             EnsureHudPointerSprite();
             var marker = CreatePointerPart($"SimRail VR {pointer.HandName} HUD pointer", 20f, Color.black);
             marker.GetComponent<Image>().sprite = _hudPointerSprite;
-            marker.transform.SetParent(snapshot.Rect, false);
-            PutHudPointerInFront(marker, snapshot.Canvas);
+            marker.transform.SetParent(rect, false);
+            PutHudPointerInFront(marker, canvas);
             var color = pointer.Node == XRNode.LeftHand
                 ? new Color(0.1f, 0.8f, 1f, 1f) : new Color(1f, 0.55f, 0.1f, 1f);
             var center = CreatePointerPart("Pointer center", 12f, color);
@@ -957,9 +1149,8 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             pointer.HudMarker = marker;
         }
         var hudMarker = pointer.HudMarker!;
-        hudMarker.transform.localScale = Vector3.one *
-            Mathf.Max(1f, snapshot.OriginalSize.y / Mathf.Max(Screen.height, 1));
-        hudMarker.transform.localPosition = new Vector3(localPoint.x, localPoint.y, -2f);
+        hudMarker.transform.localScale = Vector3.one * scale;
+        hudMarker.transform.localPosition = new Vector3(localPoint.x, localPoint.y, -depth);
         hudMarker.transform.SetAsLastSibling();
         hudMarker.SetActive(true);
     }
@@ -1737,6 +1928,142 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             canvas.renderMode = snapshot.RenderMode;
         }
         _menuCanvases.Clear();
+    }
+
+    private void UpdateControllerMenu(Camera camera, Vector3 headPosition, Quaternion headRotation)
+    {
+        var pointer = _rightController;
+        var eventSystem = EventSystem.current;
+        var device = InputDevices.GetDeviceAtXRNode(pointer.Node);
+        if (!Application.isFocused || eventSystem == null || eventSystem.currentInputModule == null ||
+            !device.isValid ||
+            !InputDevices.TryGetFeatureValue_Vector3f(device.deviceId, "DevicePosition", out Vector3 position) ||
+            !InputDevices.TryGetFeatureValue_Quaternionf(device.deviceId, "DeviceRotation", out Quaternion rotation) ||
+            !IsValidControllerPose(position, rotation) ||
+            !InputDevices.TryGetFeatureValue_bool(device.deviceId, "TriggerButton", out bool pressed))
+        {
+            ResetControllerHud(pointer);
+            _hasMenuControllerPose = false;
+            pointer.TriggerNeedsRelease |= pointer.TriggerPressed;
+            pointer.TriggerPressed = false;
+            pointer.TriggerPressedThisFrame = false;
+            if (Application.isFocused && !_missingMenuControllerLogged)
+            {
+                SimRailVrHeadTrackingPlugin.Logger.LogWarning("Right controller menu pointer unavailable: UI input or controller tracking is not ready.");
+                _missingMenuControllerLogged = true;
+            }
+            return;
+        }
+
+        _missingMenuControllerLogged = false;
+        if (!_hasMenuControllerPose)
+        {
+            _menuControllerPosition = position;
+            _menuControllerRotation = rotation;
+            _hasMenuControllerPose = true;
+        }
+        else
+        {
+            var alpha = 1f - Mathf.Exp(-Mathf.Max(Time.unscaledDeltaTime, 0f) / 0.06f);
+            _menuControllerPosition = Vector3.Lerp(_menuControllerPosition, position, alpha);
+            _menuControllerRotation = Quaternion.Slerp(_menuControllerRotation, rotation, alpha);
+        }
+        if (!pressed)
+            pointer.TriggerNeedsRelease = false;
+        pointer.TriggerPressedThisFrame = pressed && !pointer.TriggerNeedsRelease;
+        var eventData = EnsureControllerUiEventData(pointer, eventSystem);
+        var trackingToWorld = camera.transform.rotation * Quaternion.Inverse(headRotation);
+        var origin = camera.transform.position + trackingToWorld * (_menuControllerPosition - headPosition);
+        var ray = new Ray(origin, trackingToWorld * _menuControllerRotation * Vector3.forward);
+        var previousPosition = eventData.position;
+        var bestDistance = float.PositiveInfinity;
+        var bestHit = new RaycastResult();
+        GameObject? target = null;
+        Canvas? markerCanvas = null;
+        RectTransform? markerRect = null;
+        var markerPoint = Vector3.zero;
+        var bestPosition = previousPosition;
+
+        foreach (var snapshot in _menuCanvases)
+        {
+            var canvas = snapshot.Canvas;
+            if (canvas == null || !canvas.isActiveAndEnabled)
+                continue;
+            var rect = canvas.GetComponent<RectTransform>();
+            if (rect == null || !new Plane(rect.forward, rect.position).Raycast(ray, out float distance) ||
+                distance <= 0f || distance > bestDistance + 0.0001f)
+                continue;
+            var worldPoint = ray.GetPoint(distance);
+            var localPoint = rect.InverseTransformPoint(worldPoint);
+            if (!rect.rect.Contains(new Vector2(localPoint.x, localPoint.y)))
+                continue;
+            var screen = camera.WorldToScreenPoint(worldPoint);
+            eventData.position = new Vector2(screen.x, screen.y);
+            _hudRaycastResults.Clear();
+            eventSystem.RaycastAll(eventData, _hudRaycastResults);
+            for (var i = 0; i < _hudRaycastResults.Count; i++)
+            {
+                var result = _hudRaycastResults[i];
+                var candidate = result.gameObject;
+                if (candidate == null || (candidate != canvas.gameObject && !candidate.transform.IsChildOf(rect)))
+                    continue;
+                if (markerCanvas != null && Mathf.Abs(distance - bestDistance) <= 0.0001f &&
+                    (SortingLayer.GetLayerValueFromID(result.sortingLayer) < SortingLayer.GetLayerValueFromID(bestHit.sortingLayer) ||
+                    (result.sortingLayer == bestHit.sortingLayer && result.sortingOrder < bestHit.sortingOrder)))
+                    break;
+                bestDistance = distance;
+                bestHit = result;
+                target = ExecuteEvents.GetEventHandler<IPointerClickHandler>(candidate) != null ||
+                    ExecuteEvents.GetEventHandler<IPointerDownHandler>(candidate) != null ||
+                    ExecuteEvents.GetEventHandler<IDragHandler>(candidate) != null ? candidate : null;
+                markerCanvas = canvas;
+                markerRect = rect;
+                markerPoint = localPoint;
+                bestPosition = eventData.position;
+                break;
+            }
+        }
+
+        eventData.position = bestPosition;
+        eventData.delta = bestPosition - previousPosition;
+        if (markerCanvas != null && markerRect != null)
+            UpdateControllerMenuMarker(pointer, camera, markerCanvas, markerRect.TransformPoint(markerPoint));
+        else
+            HideControllerHudMarker(pointer);
+        ProcessControllerUiEvents(pointer, eventSystem, target, bestHit);
+        pointer.TriggerPressed = pointer.TriggerPressedThisFrame;
+    }
+
+    private void UpdateControllerMenuMarker(
+        ControllerPointerState pointer, Camera camera, Canvas menu, Vector3 hitPoint)
+    {
+        if (pointer.HudMarker == null || pointer.HudMarker.transform.parent != null)
+        {
+            DestroyControllerHudMarker(pointer);
+            EnsureHudPointerSprite();
+            var marker = CreatePointerPart("SimRail VR right menu pointer", 20f, Color.black);
+            marker.layer = menu.gameObject.layer;
+            marker.GetComponent<Image>().sprite = _hudPointerSprite;
+            var canvas = marker.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.worldCamera = camera;
+            canvas.overrideSorting = true;
+            canvas.sortingLayerID = menu.sortingLayerID;
+            canvas.sortingOrder = short.MaxValue;
+            var center = CreatePointerPart("Pointer center", 12f, new Color(1f, 0.55f, 0.1f, 1f));
+            center.layer = marker.layer;
+            center.GetComponent<Image>().sprite = _hudPointerSprite;
+            center.transform.SetParent(marker.transform, false);
+            pointer.HudMarker = marker;
+        }
+
+        var markerTransform = pointer.HudMarker!.transform;
+        var toHit = hitPoint - camera.transform.position;
+        var distance = toHit.magnitude;
+        markerTransform.position = camera.transform.position + toHit * 0.9f;
+        markerTransform.rotation = camera.transform.rotation;
+        markerTransform.localScale = Vector3.one * (distance * 0.0005f);
+        pointer.HudMarker.SetActive(true);
     }
 
     private void UpdateMenuPointer(Camera camera)

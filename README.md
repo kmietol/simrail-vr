@@ -1,6 +1,6 @@
 # SimRail VR Head Tracking
 
-**Controller branch plugin version: 0.13.3**
+**Controller branch plugin version: 0.13.4**
 
 An experimental, single-DLL BepInEx plugin that adds six-degree-of-freedom
 head tracking to SimRail's stereoscopic VR view. In the tested setup, the
@@ -10,8 +10,8 @@ rotation and translation to the active stereo camera. The gameplay camera
 still follows its game-controlled parent, for example when the cab moves or
 turns.
 
-The main menu is placed in world space with a visible mouse pointer in the
-headset. Right-mouse drag uses SimRail's own camera controls; the plugin does
+The main menu is placed in world space and supports the mouse or right
+controller pointer. Right-mouse drag uses SimRail's own camera controls; the plugin does
 not add a second mouse rotation. In gameplay, colored spheres mark the tracked
 controllers. Reach toward a cab control to highlight it, then use the trigger
 to operate it. Both controllers work independently.
@@ -119,6 +119,12 @@ The plugin does not install or activate VR rendering by itself.
   is needed; the default `0.5` halves the original sensitivity.
 - **Controller pointer:** point at the gameplay HUD and press the trigger to
   interact with dialogs. Hold and move the pointer to drag UI controls.
+- **Right controller in the main menu:** point at the menu and press the trigger
+  to interact. The mouse remains available.
+- **Left joystick:** move while standing or lean while seated, using the game's
+  W/A/S/D controls. **Right joystick:** smoothly turn left or right.
+  Hold the left grip to run, press the left joystick to jump, and use the
+  right grip to crouch.
 - **Mouse:** interact with gameplay HUD dialogs when the game shows the cursor.
 - **G:** toggle SimRail's HUD; VR pointers remain available for visible dialogs.
 - **Right mouse drag:** rotate the game camera. Mouse sensitivity is configured
@@ -260,7 +266,7 @@ and `$runtime` as shown above first. Keep the backup until it is no longer neede
 - Pause/settings overlays are not visible in the headset.
   Use the desktop view for them.
 - Controller interaction depends on the XR runtime exposing both controller
-  poses and trigger inputs to Unity. The markers and grab movement are
+  poses, joystick, and trigger inputs to Unity. The markers and grab movement are
   experimental; not every cab control has been tested. Highlighting depends
   on SimRail's existing outline components.
 - Some cockpit judder remains. Low frame rates were observed during testing,
