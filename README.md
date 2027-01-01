@@ -1,6 +1,6 @@
 # SimRail VR Head Tracking
 
-**Controller branch plugin version: 0.13.5**
+**Unified interaction plugin version: 0.14.0**
 
 An experimental, single-DLL BepInEx plugin that adds six-degree-of-freedom
 head tracking to SimRail's stereoscopic VR view. In the tested setup, the
@@ -12,12 +12,19 @@ turns.
 
 The main menu is placed in world space and supports the mouse or right
 controller pointer. Right-mouse drag uses SimRail's own camera controls; the plugin does
-not add a second mouse rotation. In gameplay, colored spheres mark the tracked
-controllers. Reach toward a cab control to highlight it, then use the trigger
-to operate it. Both controllers work independently.
+not add a second mouse rotation. In gameplay, F9 cycles between direct
+controller reach, pointing with either controller, and mouse interaction.
+The selected cab control can be highlighted in each mode.
 The gameplay HUD, including door choices and scenario dialogs, is head-fixed.
 Point a controller at a dialog and use its trigger, or use the mouse. HUD
 clarity can vary with SimRail's display settings and UI assets.
+
+## Project status
+
+This plugin is a work in progress, created using GitHub Copilot Fusion.
+It took around four days and cost about $10 (around 42 zł); testing took most
+of the time. This branch combines controller and mouse interaction; the
+original `main` and controller branches remain separate.
 
 Feel free to use and modify this project's own code however you like :)
 The included Il2CppInterop runtime is separately licensed; see the
@@ -112,11 +119,19 @@ The plugin does not install or activate VR rendering by itself.
 - **Ctrl+F10** (`Controls.LatePoseToggleKey` by default): toggle the before-render
   pose update in the main menu and gameplay.
   It requires `Tracking.SmoothingSeconds = 0` and is enabled by default.
+- **F9** (`Controls.InteractionModeKey` by default): cycle gameplay interaction
+  from controller reach to controller pointing to mouse, then back to reach.
+  Reach mode is selected at startup. Release the mouse buttons before switching.
 - **Left/right controller:** reach to within 8 cm of a cab control to highlight
   it. Press the trigger for buttons; hold the trigger and move your hand for
   levers and other drag-style controls. Release the trigger to let go.
   Adjust `Interaction.CabControlSensitivity` to change how much hand movement
   is needed; the default `0.5` halves the original sensitivity.
+- **Controller pointing:** point at a control from a distance using the blue
+  left or orange right ray. Use the trigger and hand motion as in reach mode.
+- **Mouse mode:** use the white cursor and SimRail's mouse controls to select
+  and operate cab controls. Controller cab and HUD interaction is disabled
+  until the next mode switch; joystick movement remains available.
 - **Controller pointer:** point at the gameplay HUD and press the trigger to
   interact with dialogs. Hold and move the pointer to drag UI controls.
 - **Right controller in the main menu:** point at the menu and press the trigger
@@ -138,8 +153,9 @@ The plugin does not install or activate VR rendering by itself.
 The measurement hotkey records frame-time and motion statistics, the number
 of frames with W/A/S/D pressed, eye texture dimensions and scales, active
 screen-space canvas names, mouse position, and the current controller targets.
-It does not record individual headset poses. Review `BepInEx\LogOutput.log`
-before sharing it.
+During controller interaction it also records targeting and highlighting
+timings. It does not record individual headset poses. Review
+`BepInEx\LogOutput.log` before sharing it.
 
 ## Configuration
 
@@ -158,8 +174,9 @@ the game to apply changes reliably.
 | `GameplayHUD` | `Enabled` | `true` | `true` or `false` | Display the gameplay HUD and its dialogs in the headset. |
 | `GameplayHUD` | `PanelDistanceMeters` | `1` | `0.3` to `5` meters | Distance to the head-fixed gameplay HUD; also kept beyond the camera's near clipping plane. |
 | `GameplayHUD` | `PanelScale` | `1` | `0.1` to `5` | Gameplay HUD and dialog size multiplier. |
-| `Interaction` | `CabHighlightEnabled` | `true` | `true` or `false` | Highlight controls within reach of either VR controller. |
+| `Interaction` | `CabHighlightEnabled` | `true` | `true` or `false` | Highlight cab controls selected by the active interaction mode. |
 | `Interaction` | `CabControlSensitivity` | `0.5` | `0.1` to `5` | Hand-motion sensitivity for drag-style cab controls; `1` restores the original sensitivity. Does not affect buttons or HUD pointers. |
+| `Controls` | `InteractionModeKey` | `F9` | Keyboard key or `None` | Cycle the three gameplay interaction modes; use without Shift or Ctrl. |
 | `Controls` | `RecenterKey` | `F10` | Keyboard key or `None` | Key to recenter the headset; use without Ctrl. |
 | `Controls` | `LatePoseToggleKey` | `F10` | Keyboard key or `None` | Hold Ctrl and press this key to toggle late pose update. |
 | `Controls` | `MeasurementKey` | `F9` | Keyboard key or `None` | Hold Shift and press this key to start or stop the shake measurement. |
@@ -203,7 +220,7 @@ source, rebuild and copy that DLL to the game's `BepInEx\plugins` directory.
 Update the included `BepInEx\plugins\SimRailVrHeadTracking.dll` too when
 distributing a new version. Restart SimRail after installing the DLL.
 When changing the plugin version, update the `BepInPlugin` attribute, the
-configuration template header, and the controller branch version above.
+configuration template header, and the version above.
 
 `LateUpdate` reads and applies the headset pose. When enabled, the experimental
 before-render callback resamples the unsmoothed menu and gameplay pose, and
@@ -268,6 +285,7 @@ and `$runtime` as shown above first. Keep the backup until it is no longer neede
 
 ## Known limitations
 
+- ETCS input does not work in VR.
 - Pause/settings overlays are not visible in the headset.
   Use the desktop view for them.
 - Controller interaction depends on the XR runtime exposing both controller
