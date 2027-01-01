@@ -19,7 +19,7 @@ using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.UI;
 using UnityEngine.XR;
 
-[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.13.4")]
+[BepInPlugin("simrail.vr.head-tracking", "SimRail VR Head Tracking", "0.13.5")]
 public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
 {
     internal static ManualLogSource Logger = null!;
@@ -27,9 +27,11 @@ public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
     internal static ConfigEntry<bool> LatePoseUpdate = null!;
     internal static ConfigEntry<float> LeanScale = null!;
     internal static ConfigEntry<float> MenuPanelDistance = null!;
+    internal static ConfigEntry<float> MenuPanelScale = null!;
     internal static ConfigEntry<bool> MenuBlackBackground = null!;
     internal static ConfigEntry<bool> GameplayHudEnabled = null!;
     internal static ConfigEntry<float> GameplayHudDistance = null!;
+    internal static ConfigEntry<float> GameplayHudScale = null!;
     internal static ConfigEntry<bool> CabHighlightEnabled = null!;
     internal static ConfigEntry<float> CabControlSensitivity = null!;
     internal static ConfigEntry<Key> RecenterKey = null!;
@@ -47,12 +49,16 @@ public sealed class SimRailVrHeadTrackingPlugin : BasePlugin
             "Scale of SimRail's seated cab lean, from 0 to 1. Zero disables virtual leaning.");
         MenuPanelDistance = Config.Bind("Menu", "PanelDistanceMeters", 10f,
             "Distance to the main menu in meters, from 1 to 10.");
+        MenuPanelScale = Config.Bind("Menu", "PanelScale", 1f,
+            "Main menu size multiplier, from 0.1 to 5. 1 uses the original size.");
         MenuBlackBackground = Config.Bind("Menu", "BlackBackground", true,
             "Use a black background behind the main menu.");
         GameplayHudEnabled = Config.Bind("GameplayHUD", "Enabled", true,
             "Display the gameplay HUD and its dialogs in the headset.");
         GameplayHudDistance = Config.Bind("GameplayHUD", "PanelDistanceMeters", 1f,
             "Distance to the gameplay HUD in meters, from 0.3 to 5.");
+        GameplayHudScale = Config.Bind("GameplayHUD", "PanelScale", 1f,
+            "Gameplay HUD size multiplier, from 0.1 to 5. 1 uses the original size.");
         CabHighlightEnabled = Config.Bind("Interaction", "CabHighlightEnabled", true,
             "Highlight cab controls within reach of either VR controller.");
         CabControlSensitivity = Config.Bind("Interaction", "CabControlSensitivity", 0.5f,
@@ -188,6 +194,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
     private CursorLockMode _menuPreviousCursorLock;
     private bool _menuPreviousCursorVisible;
     private bool _missingMenuMouseLogged;
+    private bool _invalidMenuScaleLogged;
     private bool _missingMenuControllerLogged;
     private bool _hasMenuControllerPose;
     private Vector3 _menuControllerPosition;
@@ -196,6 +203,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
     private float _nextHudScan;
     private bool _unsupportedHudLogged;
     private bool _invalidHudDistanceLogged;
+    private bool _invalidHudScaleLogged;
     private bool _missingHudVisibilityLogged;
     private Sprite? _hudPointerSprite;
     private Texture2D? _hudPointerTexture;
@@ -1589,6 +1597,8 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
 
     private void AnchorMenuCanvases(Camera camera)
     {
+        var panelScale = GetPanelScale(SimRailVrHeadTrackingPlugin.MenuPanelScale.Value,
+            "Main menu", ref _invalidMenuScaleLogged);
         var canvases = UnityEngine.Object.FindObjectsOfType<Canvas>();
         foreach (var canvas in canvases)
         {
@@ -1612,7 +1622,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
                 _menuOrigin + _menuRotation * Vector3.forward *
                 Mathf.Clamp(SimRailVrHeadTrackingPlugin.MenuPanelDistance.Value, 1f, 10f),
                 _menuRotation);
-            transform.localScale = Vector3.one * 0.001f;
+            transform.localScale = Vector3.one * (0.001f * panelScale);
             canvas.worldCamera = camera;
             canvas.renderMode = RenderMode.WorldSpace;
             SimRailVrHeadTrackingPlugin.Logger.LogInfo($"Anchored menu canvas '{canvas.name}'.");
@@ -1735,8 +1745,10 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             return;
         }
         _unsupportedHudLogged = false;
+        var panelScale = GetPanelScale(SimRailVrHeadTrackingPlugin.GameplayHudScale.Value,
+            "Gameplay HUD", ref _invalidHudScaleLogged);
         var scale = 2f * distance * Mathf.Tan(fieldOfView * Mathf.Deg2Rad * 0.5f) * 0.6f /
-            snapshot.OriginalSize.y;
+            snapshot.OriginalSize.y * panelScale;
         rect.localScale = Vector3.one * (scale / parentScale);
         var head = camera.transform;
         rect.SetPositionAndRotation(
@@ -1775,6 +1787,21 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         _menuPointer!.transform.localScale = Vector3.one *
             Mathf.Max(1f, snapshot.OriginalSize.y / Mathf.Max(Screen.height, 1));
         PositionMenuPointer(uiCamera, snapshot.Canvas, mouse, _menuPointer!);
+    }
+
+    private static float GetPanelScale(float value, string panel, ref bool invalidLogged)
+    {
+        if (!Finite(value))
+        {
+            if (!invalidLogged)
+            {
+                SimRailVrHeadTrackingPlugin.Logger.LogWarning($"{panel} scale is invalid; using 1.");
+                invalidLogged = true;
+            }
+            return 1f;
+        }
+        invalidLogged = false;
+        return Mathf.Clamp(value, 0.1f, 5f);
     }
 
     private static void EnsureHudCameraMask(HudCanvasSnapshot snapshot)

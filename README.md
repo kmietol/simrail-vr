@@ -1,6 +1,6 @@
 # SimRail VR Head Tracking
 
-**Controller branch plugin version: 0.13.4**
+**Controller branch plugin version: 0.13.5**
 
 An experimental, single-DLL BepInEx plugin that adds six-degree-of-freedom
 head tracking to SimRail's stereoscopic VR view. In the tested setup, the
@@ -153,9 +153,11 @@ the game to apply changes reliably.
 | `Tracking` | `LatePoseUpdate` | `true` | `true` or `false` | Refresh the menu and gameplay pose just before rendering; requires zero smoothing. Ctrl+`Controls.LatePoseToggleKey` toggles it for the current session. |
 | `Tracking` | `LeanScale` | `0.15` | `0` to `1` | Scale SimRail's seated lean offset for VR. Zero disables virtual leaning; one uses the full native offset. |
 | `Menu` | `PanelDistanceMeters` | `10` | `1` to `10` meters | Distance to the world-space main-menu panels. |
+| `Menu` | `PanelScale` | `1` | `0.1` to `5` | Main-menu size multiplier. |
 | `Menu` | `BlackBackground` | `true` | `true` or `false` | Use a black background behind the main menu when the game's cubemap shader supports it. |
 | `GameplayHUD` | `Enabled` | `true` | `true` or `false` | Display the gameplay HUD and its dialogs in the headset. |
 | `GameplayHUD` | `PanelDistanceMeters` | `1` | `0.3` to `5` meters | Distance to the head-fixed gameplay HUD; also kept beyond the camera's near clipping plane. |
+| `GameplayHUD` | `PanelScale` | `1` | `0.1` to `5` | Gameplay HUD and dialog size multiplier. |
 | `Interaction` | `CabHighlightEnabled` | `true` | `true` or `false` | Highlight controls within reach of either VR controller. |
 | `Interaction` | `CabControlSensitivity` | `0.5` | `0.1` to `5` | Hand-motion sensitivity for drag-style cab controls; `1` restores the original sensitivity. Does not affect buttons or HUD pointers. |
 | `Controls` | `RecenterKey` | `F10` | Keyboard key or `None` | Key to recenter the headset; use without Ctrl. |
@@ -164,6 +166,9 @@ the game to apply changes reliably.
 
 Values outside these ranges are clamped. Existing configuration values are
 preserved when the plugin is updated.
+For either panel, `1` keeps the original size; `0.5` halves its width and
+height so more fits in view, while `2` doubles them. Adjust scale and distance
+independently to find a comfortable view.
 
 ## VR resolution
 
