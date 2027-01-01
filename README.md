@@ -2,6 +2,47 @@
 
 **Unified interaction plugin version: 0.14.2**
 
+## Quick Start
+
+The tested setup is Windows, a Meta Quest 3, Virtual Desktop with VDXR, and
+SimRail. This is experimental and may not work with other versions.
+
+### Install
+
+1. Close SimRail. Download this repository using **Code → Download ZIP** and
+   extract it.
+2. Download [BepInEx 6.0.0-be.793 for Windows x64 Unity IL2CPP](https://builds.bepinex.dev/projects/bepinex_be/793/BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.793%2Bdbc82f0.zip).
+   Extract it into the SimRail game folder, next to the game executable.
+3. Start SimRail once, then close it. This creates the BepInEx files.
+4. Install the [Oculus XR libraries](#oculus-xr-libraries) from the Unity
+   package into `SimRail_Data\Plugins`.
+5. **Before copying the plugin**, follow the compatibility checks in
+   [Installation](#installation). The included patched runtime only works
+   with the specified BepInEx and SimRail builds. Back up the original
+   runtime and any existing plugin config.
+6. Copy the extracted repository's `BepInEx` folder into the SimRail game
+   folder, merging folders and replacing the runtime as described in
+   [Installation](#installation).
+7. Start Virtual Desktop, then launch SimRail from it. Set VR resolution in
+   Virtual Desktop.
+
+### Controls
+
+- **F9** or **right controller A:** switch between reaching with controllers,
+  pointing with controllers, and mouse control. Reach mode is the default.
+- **Controllers:** reach for or point at a control and press the trigger. Hold
+  the trigger and move your hand to operate levers.
+- **Left stick:** move or lean. **Right stick:** turn. Press either stick to jump.
+- **Left grip:** run. **Right grip:** crouch. **Left controller X:** sit down or
+  stand up from the driver's seat.
+- **Main menu:** use the mouse or point and press the right trigger.
+  **Dialogs:** use the mouse, or either controller in a controller mode.
+- **F10:** recenter the headset. **G:** show or hide the HUD. Hold the right
+  mouse button and move the mouse to turn the camera.
+
+See [Controls](#controls) and [Configuration](#configuration) for more options.
+ETCS input and pause/settings overlays do not currently work in VR.
+
 An experimental, single-DLL BepInEx plugin that adds six-degree-of-freedom
 head tracking to SimRail's stereoscopic VR view. In the tested setup, the
 Unity XR Oculus libraries provide that 3D view, while this plugin adds the
@@ -70,11 +111,7 @@ Extract the archive to a temporary directory, then copy these files from
 - `OVRPlugin.dll`
 - `AudioPluginOculusSpatializer.dll`
 
-The tested game also has `UnitySubsystemsManifest.json` from the package's
-`package\Runtime` directory in
-`SimRail_Data\UnitySubsystems\OculusXRPlugin`. If the manifest is missing,
-place it there as well. Back up existing files before replacing them. These
-Unity files are not included in this repository. Together with SimRail's
+Together with SimRail's
 existing XR integration, they provide stereoscopic VR rendering; the BepInEx
 plugin adds head tracking to that view.
 
