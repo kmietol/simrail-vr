@@ -26,7 +26,8 @@ It took around four days and cost about $10 (around 42 zł); testing took most
 of the time. This branch combines controller and mouse interaction; the
 original `main` and controller branches remain separate.
 
-Feel free to use and modify this project's own code however you like :)
+This project's own source code is licensed under the [GNU GPL
+v3](./LICENSE.txt). Commercial use is permitted under the GPL.
 The included Il2CppInterop runtime is separately licensed; see the
 [scenario-loading crash workaround](#scenario-loading-crash-workaround).
 
