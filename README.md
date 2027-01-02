@@ -448,6 +448,11 @@ Restore the original runtime before updating SimRail or BepInEx.
 
 ### License and source
 
+The project's own source code is licensed under the [GNU General Public
+License v3](./LICENSE.txt). Modified versions and derivative works must
+also be distributed under the GPLv3 and include the corresponding source
+code.
+
 The included runtime is a modified version of [Il2CppInterop at commit
 `dbda1cb`](https://github.com/BepInEx/Il2CppInterop/tree/dbda1cb353b0f4253345dc45136d170b9e50a5a0),
 licensed under the [GNU LGPL
@@ -519,7 +524,7 @@ Keep the backup until it is no longer needed.
 
 ## Known limitations
 
--   ETCS input does not currently work in VR.
+-   ETCS input currently works only in mouse interaction mode.
 -   Pause and settings overlays are not visible in the headset. Use the
     desktop view for these.
 -   Controller interaction depends on the XR runtime exposing both
@@ -533,19 +538,20 @@ Keep the backup until it is no longer needed.
 -   The Il2CppInterop workaround has only been tested with one game and
     runtime build. Other versions may still crash.
 -   The plugin has not been tested alongside other BepInEx plugins.
--   Stop using the plugin if the view becomes uncomfortable or moves
-    unexpectedly.
 
 ## Project status and contribution
 
 This is a work in progress, created using GitHub Copilot Fusion. The
 initial implementation took around four days and cost about \$10
-(approximately 42 zł); testing took most of the time.
+(approximately 42 zł). Manual testing took most of the time.
 
-This branch combines controller and mouse interaction. The original
-`main` and controller branches remain separate.
+This is the main version of the plugin, combining controller and mouse
+interaction. Other branches contain separate-control versions that were
+used for testing and are no longer maintained. All future updates will
+be made here.
 
-Feel free to use and modify this project's own code however you like.
+This project's own source code is licensed under the [GNU GPL
+v3](./LICENSE.txt). Commercial use is permitted under the GPL.
 
 The included Il2CppInterop runtime is separately licensed. See
 [Scenario-loading crash workaround](#scenario-loading-crash-workaround)
