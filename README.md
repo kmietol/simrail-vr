@@ -19,7 +19,8 @@ The gameplay HUD, including door choices and scenario dialogs, is head-fixed.
 Point a controller at a dialog and use its trigger, or use the mouse. HUD
 clarity can vary with SimRail's display settings and UI assets.
 
-Feel free to use and modify this project's own code however you like :)
+This project's own source code is licensed under the [GNU GPL
+v3](./LICENSE.txt). Commercial use is permitted under the GPL.
 The included Il2CppInterop runtime is separately licensed; see the
 [scenario-loading crash workaround](#scenario-loading-crash-workaround).
 
