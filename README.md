@@ -247,6 +247,9 @@ modes:
 
 Release the mouse buttons before switching modes.
 
+For supported in-cab ETCS touchscreens, reach or point at the desired
+screen position and press the trigger.
+
 `Interaction.CabControlSensitivity` controls how much hand movement is
 required for drag-style cab controls. The default value, `0.5`, halves
 the original sensitivity. It does not affect buttons or HUD pointers.
@@ -524,7 +527,8 @@ Keep the backup until it is no longer needed.
 
 ## Known limitations
 
--   ETCS input currently works only in mouse interaction mode.
+-   Controller input for in-cab ETCS touchscreens has not been tested on
+    every train.
 -   Pause and settings overlays are not visible in the headset. Use the
     desktop view for these.
 -   Controller interaction depends on the XR runtime exposing both

@@ -24,5 +24,6 @@
     <Reference Include="UnityEngine.VRModule" HintPath="$(GameDir)\BepInEx\interop\UnityEngine.VRModule.dll" Private="false" />
     <Reference Include="Unity.InputSystem" HintPath="$(GameDir)\BepInEx\interop\Unity.InputSystem.dll" Private="false" />
     <Reference Include="Assembly-CSharp" HintPath="$(GameDir)\BepInEx\interop\Assembly-CSharp.dll" Private="false" />
+    <Reference Include="SimrailWasmRuntime" HintPath="$(GameDir)\BepInEx\interop\SimrailWasmRuntime.dll" Private="false" />
   </ItemGroup>
 </Project>

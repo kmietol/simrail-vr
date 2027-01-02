@@ -12,6 +12,7 @@ using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using WasmInstance = SimrailWasmRuntime.Instance;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -95,6 +96,10 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         public PhysicsInteractionInput_Base? PreviousControlTarget;
         public MouseHittableTrigger? TriggerTarget;
         public MouseHittableTrigger? PreviousTriggerTarget;
+        public WasmScreen? TouchTarget;
+        public WasmScreen? HeldTouchscreen;
+        public Vector2 TouchPosition;
+        public Vector2 HeldTouchPosition;
         public GameObject? PreviousTarget;
         public GameObject? Target => ControlTarget != null ? ControlTarget.gameObject :
             TriggerTarget != null ? TriggerTarget.gameObject : null;
@@ -188,6 +193,8 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
     private Il2CppArrayBase<CabinOutliner>? _cabOutliners;
     private float _nextOutlinerScan;
     private readonly Il2CppReferenceArray<Collider> _nearbyColliders = new Il2CppReferenceArray<Collider>(128);
+    private readonly Dictionary<Collider, WasmScreen> _touchscreens = new Dictionary<Collider, WasmScreen>();
+    private float _nextTouchscreenScan;
     private readonly Il2CppSystem.Collections.Generic.List<RaycastResult> _hudRaycastResults =
         new Il2CppSystem.Collections.Generic.List<RaycastResult>();
     private EventSystem? _mouseRaycastEventSystem;
@@ -757,6 +764,8 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         ReleaseMouse();
         ClearCabHighlight();
         _outlineCache.Clear();
+        _touchscreens.Clear();
+        _nextTouchscreenScan = 0f;
         _cabOutliners = null;
         _nextOutlinerScan = 0f;
         ReleaseControllerKeyboard();
@@ -1014,6 +1023,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         pointer.PreviousTarget = pointer.Target;
         pointer.ControlTarget = null;
         pointer.TriggerTarget = null;
+        pointer.TouchTarget = null;
         pointer.TriggerPressedThisFrame = false;
         pointer.HudConsumed = false;
 
@@ -1113,7 +1123,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         var cursorScreen = camera.WorldToScreenPoint(origin);
         pointer.ScreenPosition = new Vector2(cursorScreen.x, cursorScreen.y);
 
-        if (pointer.HeldControl != null)
+        if (pointer.HeldControl != null || pointer.HeldTouchscreen != null)
             ResetControllerHud(pointer);
         else if (UpdateControllerHud(pointer, origin, direction))
         {
@@ -1164,9 +1174,15 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
                 raycaster.HitMask.value, QueryTriggerInteraction.UseGlobal) && hit.collider != null)
             {
                 hitPoint = hit.point;
-                var control = hit.collider.GetComponentInParent<PhysicsInteractionInput_Base>();
+                var touchscreen = FindTouchscreen(hit.collider);
+                var control = touchscreen == null ? hit.collider.GetComponentInParent<PhysicsInteractionInput_Base>() : null;
                 var trigger = control == null ? hit.collider.GetComponentInParent<MouseHittableTrigger>() : null;
-                if (control != null && control.isActiveAndEnabled)
+                if (touchscreen != null)
+                {
+                    pointer.TouchTarget = touchscreen;
+                    pointer.TouchPosition = hit.textureCoord;
+                }
+                else if (control != null && control.isActiveAndEnabled)
                     pointer.ControlTarget = control;
                 else if (trigger != null && trigger.isActiveAndEnabled)
                     pointer.TriggerTarget = trigger;
@@ -1197,15 +1213,19 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             var distance = (closest - origin).sqrMagnitude;
             if (distance > HandInteractionRadius * HandInteractionRadius)
                 continue;
-            var control = collider.GetComponentInParent<PhysicsInteractionInput_Base>();
+            var touchscreen = FindTouchscreen(collider);
+            var control = touchscreen == null ? collider.GetComponentInParent<PhysicsInteractionInput_Base>() : null;
             var trigger = control == null ? collider.GetComponentInParent<MouseHittableTrigger>() : null;
             if (control != null && !control.isActiveAndEnabled)
                 continue;
-            if (control == null && (trigger == null || !trigger.isActiveAndEnabled))
+            if (touchscreen == null && control == null && (trigger == null || !trigger.isActiveAndEnabled))
                 continue;
             // Large trigger volumes (such as the driver's seat) must not mask cab controls.
-            var priority = control != null ? 0 : collider.bounds.size.sqrMagnitude > 0.25f ? 2 : 1;
+            var priority = control != null || touchscreen != null ? 0 : collider.bounds.size.sqrMagnitude > 0.25f ? 2 : 1;
             if (priority > bestPriority || (priority == bestPriority && distance > closestDistance))
+                continue;
+            var touchHit = new RaycastHit();
+            if (touchscreen != null && !TryReachTouchscreen(collider, origin, closest, out touchHit))
                 continue;
             var wasPreviousTarget = (control != null && control == pointer.PreviousControlTarget) ||
                 (trigger != null && trigger == pointer.PreviousTriggerTarget);
@@ -1217,9 +1237,39 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             closestDistance = distance;
             pointer.ControlTarget = control;
             pointer.TriggerTarget = trigger;
+            pointer.TouchTarget = touchscreen;
+            if (touchscreen != null)
+            {
+                pointer.TriggerTarget = null;
+                pointer.TouchPosition = touchHit.textureCoord;
+            }
             var targetScreen = camera.WorldToScreenPoint(closest);
             pointer.ScreenPosition = new Vector2(targetScreen.x, targetScreen.y);
         }
+    }
+
+    private WasmScreen? FindTouchscreen(Collider collider)
+    {
+        if (Time.unscaledTime >= _nextTouchscreenScan)
+        {
+            _nextTouchscreenScan = Time.unscaledTime + 1f;
+            _touchscreens.Clear();
+            foreach (var screen in UnityEngine.Object.FindObjectsOfType<WasmScreen>())
+                if (screen != null && screen.isActiveAndEnabled && screen.touchScreen != null)
+                    _touchscreens[screen.touchScreen] = screen;
+        }
+        return _touchscreens.TryGetValue(collider, out var result) && result != null &&
+            result.isActiveAndEnabled && result.dmiInstance != null ? result : null;
+    }
+
+    private static bool TryReachTouchscreen(Collider collider, Vector3 origin, Vector3 closest, out RaycastHit hit)
+    {
+        var direction = closest - origin;
+        if (direction.sqrMagnitude > 0.00000001f)
+            return collider.Raycast(new Ray(origin, direction.normalized), out hit, HandInteractionRadius + 0.01f);
+        var normal = collider.transform.forward;
+        return collider.Raycast(new Ray(origin + normal * HandInteractionRadius, -normal), out hit, HandInteractionRadius * 2f) ||
+            collider.Raycast(new Ray(origin - normal * HandInteractionRadius, normal), out hit, HandInteractionRadius * 2f);
     }
 
     private void UpdateControllerMarker(
@@ -1742,10 +1792,39 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
             pointer.TriggerPressed = pointer.TriggerPressedThisFrame;
             return;
         }
+        if (pointer.HeldTouchscreen != null)
+        {
+            if (pointer.TriggerPressedThisFrame)
+            {
+                if (pointer.TouchTarget == pointer.HeldTouchscreen)
+                {
+                    pointer.HeldTouchPosition = pointer.TouchPosition;
+                    SendTouchscreenInput(pointer.HeldTouchscreen, WasmInstance.InputEvent.Action.Move, pointer.HeldTouchPosition);
+                }
+            }
+            else
+            {
+                SendTouchscreenInput(pointer.HeldTouchscreen, WasmInstance.InputEvent.Action.Release, pointer.HeldTouchPosition);
+                pointer.HeldTouchscreen = null;
+            }
+            pointer.TriggerPressed = pointer.TriggerPressedThisFrame;
+            return;
+        }
         var control = pointer.ControlTarget;
         if (pointer.TriggerPressedThisFrame && !pointer.TriggerPressed)
         {
-            if (control != null)
+            if (pointer.TouchTarget != null)
+            {
+                if (other.HeldTouchscreen != pointer.TouchTarget)
+                {
+                    pointer.HeldTouchscreen = pointer.TouchTarget;
+                    pointer.HeldTouchPosition = pointer.TouchPosition;
+                    SendTouchscreenInput(pointer.HeldTouchscreen, WasmInstance.InputEvent.Action.Press, pointer.HeldTouchPosition);
+                    SimRailVrHeadTrackingPlugin.Logger.LogInfo(
+                        $"{pointer.HandName} controller touched '{pointer.HeldTouchscreen.name}' at {pointer.HeldTouchPosition}.");
+                }
+            }
+            else if (control != null)
             {
                 if (control.ConsumesHeldInput)
                 {
@@ -1794,6 +1873,23 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         }
 
         pointer.TriggerPressed = pointer.TriggerPressedThisFrame;
+    }
+
+    private static void SendTouchscreenInput(WasmScreen screen, WasmInstance.InputEvent.Action action, Vector2 position)
+    {
+        if (screen == null || !screen.isActiveAndEnabled)
+            return;
+        if (screen.dmiInstance == null)
+        {
+            SimRailVrHeadTrackingPlugin.Logger.LogWarning($"Cannot send {action} to touchscreen '{screen.name}': runtime unavailable.");
+            return;
+        }
+        screen.dmiInstance.InjectInput(new WasmInstance.InputEvent
+        {
+            action = action,
+            x = position.x,
+            y = position.y
+        }, true);
     }
 
     private void UpdateHeldControllerInputs()
@@ -2085,6 +2181,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         _leftController.PreviousTarget = _leftController.Target;
         _leftController.ControlTarget = null;
         _leftController.TriggerTarget = null;
+        _leftController.TouchTarget = null;
         _leftController.TriggerPressedThisFrame = false;
 
         _rightController.PreviousControlTarget = _rightController.ControlTarget;
@@ -2092,6 +2189,7 @@ public sealed class SimRailVrHeadTrackingBehaviour : MonoBehaviour
         _rightController.PreviousTarget = _rightController.Target;
         _rightController.ControlTarget = null;
         _rightController.TriggerTarget = null;
+        _rightController.TouchTarget = null;
         _rightController.TriggerPressedThisFrame = false;
 
         UpdateControllerHoverStates();
